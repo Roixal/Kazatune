@@ -41,8 +41,11 @@ include(
     ":aiService",
     ":kizzy",
     ":listenTogether",
+    ":loginSync",
     ":media3",
     ":media3-ui",
+    ":mediaJvm",
+    ":desktopApp",
     ":crashlytics-empty",
     ":cast-empty",
     ":lastfm-empty",
@@ -62,9 +65,11 @@ project(":autoEqService").projectDir = File(serviceDir, "autoEqService")
 project(":aiService").projectDir = File(serviceDir, "aiService")
 project(":kizzy").projectDir = File(serviceDir, "kizzy")
 project(":listenTogether").projectDir = File(serviceDir, "listenTogether")
+project(":loginSync").projectDir = File(serviceDir, "loginSync")
 
 // media modules
 project(":media3").projectDir = File(mediaDir, "media3")
 project(":media3-ui").projectDir = File(mediaDir, "media3-ui")
+project(":mediaJvm").projectDir = File(mediaDir, "media-jvm")
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")

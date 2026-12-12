@@ -131,12 +131,12 @@ kotlin {
 
         jvmMain {
             dependencies {
-                // implementation(projects.mediaJvm)
+                implementation(projects.mediaJvm)
                 implementation(libs.nowplaying)
                 implementation(libs.jna)
                 implementation(libs.jna.platform)
                 // Login sync: the Desktop receives sign-ins from the phone
-                // implementation(projects.loginSync)
+                implementation(projects.loginSync)
             }
         }
     }

@@ -15,6 +15,10 @@ actual fun getDatabaseBuilder(
 }
 
 actual fun getDatabasePath(): String {
-    val dbFile = File(getHomeFolderPath(listOf(".simpmusic", "db")), DB_NAME)
+    val databaseDirectory = File(getHomeFolderPath(listOf(".simpmusic", "db")))
+    if (!databaseDirectory.isDirectory && !databaseDirectory.mkdirs() && !databaseDirectory.isDirectory) {
+        error("Unable to create the desktop database directory: ${databaseDirectory.absolutePath}")
+    }
+    val dbFile = File(databaseDirectory, DB_NAME)
     return dbFile.absolutePath
 }

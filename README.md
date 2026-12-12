@@ -63,6 +63,18 @@ Get the latest stable release directly from GitHub Releases:
 > [!TIP]
 > **Built-in Auto Updates:** You only need to install the APK once! All future updates will be delivered directly inside the app with one-tap installation.
 
+## 🖥️ Desktop development preview
+
+The Windows and macOS desktop app is under active development and reuses Skim Music's JVM backend.
+Run it from the repository with `./gradlew :desktopApp:run`. Build a Windows installer on Windows
+with `./gradlew :desktopApp:packageMsi`, or a macOS disk image on macOS with
+`./gradlew :desktopApp:packageDmg`.
+
+The ambient browser preview opens from the sidebar and displays search results as floating artwork.
+Opt-in camera and hand-sign recognition (`V` sign = open browser, swipe = browse, open palm = select,
+fist = close) is wired through `PythonHandGestureEngine`; install the Python dependencies with
+`python -m pip install -r desktopApp/gesture-requirements.txt` (MediaPipe requires Python <= 3.12).
+
 ---
 
 ## 🚀 What's New in v1.1.6
