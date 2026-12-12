@@ -8,6 +8,15 @@ kotlin {
     jvmToolchain(21)
 }
 
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.sqlite" && requested.name.startsWith("sqlite-bundled")) {
+            useVersion("2.6.2")
+            because("androidx.sqlite:sqlite-bundled:2.7.x dropped macOS x86_64 native binaries")
+        }
+    }
+}
+
 dependencies {
     implementation(projects.common)
     implementation(projects.data)
@@ -39,6 +48,20 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
             )
+            val localMpvNatives = rootProject.layout.projectDirectory.dir("mpv-natives")
+            if (localMpvNatives.asFile.isDirectory) {
+                appResourcesRootDir.set(localMpvNatives)
+            }
+            macOS {
+                bundleID = "com.roixal.skim"
+                infoPlist {
+                    extraKeysRawXml =
+                        """
+                        <key>NSCameraUsageDescription</key>
+                        <string>Skim Music uses your camera for opt-in hand gesture playback and browsing controls.</string>
+                        """.trimIndent()
+                }
+            }
         }
     }
 }

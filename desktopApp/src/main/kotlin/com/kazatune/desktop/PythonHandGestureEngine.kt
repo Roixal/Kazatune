@@ -174,6 +174,21 @@ class PythonHandGestureEngine : HandGestureEngine {
 
     private fun findPython(): String {
         System.getenv("SKIM_GESTURE_PYTHON")?.takeIf(String::isNotBlank)?.let { return it }
-        return if (System.getProperty("os.name").lowercase().contains("win")) "python" else "python3"
+        val isWindows = System.getProperty("os.name").lowercase().contains("win")
+        val home = System.getProperty("user.home")
+        val candidates =
+            if (isWindows) {
+                listOf("$home/.skim/venv/Scripts/python.exe")
+            } else {
+                listOf(
+                    "$home/.skim/venv/bin/python",
+                    "/opt/homebrew/bin/python3.12",
+                    "/usr/local/bin/python3.12",
+                    "/opt/homebrew/bin/python3",
+                    "/usr/local/bin/python3",
+                )
+            }
+        candidates.firstOrNull { File(it).canExecute() }?.let { return it }
+        return if (isWindows) "python" else "python3"
     }
 }
