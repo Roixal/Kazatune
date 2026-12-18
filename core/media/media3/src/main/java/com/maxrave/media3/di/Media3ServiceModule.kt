@@ -62,6 +62,9 @@ import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.repository.StreamRepository
 import com.maxrave.logger.Logger
+import com.maxrave.media3.cache.DEFAULT_CANVAS_CACHE_MB
+import com.maxrave.media3.cache.cleanupLegacyUserCaches
+import com.maxrave.media3.cache.normalizeSongCacheLimitMb
 import com.maxrave.media3.cast.CastHandoffManager
 import com.maxrave.media3.cast.CastStreamResolver
 import com.maxrave.media3.exoplayer.CrossfadeExoPlayerAdapter
@@ -93,6 +96,7 @@ import org.koin.dsl.module
 import org.simpmusic.cast.initCast
 import org.simpmusic.cast.wrapWithCastPlayer
 import java.net.Proxy
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -115,31 +119,37 @@ private val mediaServiceModule =
         ) {
             provideDatabaseProvider(androidContext())
         }
-        // Player Cache
+        // Player Cache (bounded LRU in cacheDir so Android can trim if needed and growth stays capped)
         single<SimpleCache>(qualifier = named(PLAYER_CACHE), createdAtStart = true) {
+            val dbProvider = get<DatabaseProvider>()
+            val appContext = androidContext()
+            scheduleLegacyCacheCleanup(appContext, dbProvider)
             provideSimpleCache(
-                context = androidContext(),
+                context = appContext,
                 cacheName = "exoplayer",
-                cacheSize = runBlocking { get<DataStoreManager>().maxSongCacheSize.first() },
-                databaseProvider = get<DatabaseProvider>(),
+                cacheSize = normalizeSongCacheLimitMb(runBlocking { get<DataStoreManager>().maxSongCacheSize.first() }),
+                databaseProvider = dbProvider,
+                useCacheDir = true,
             )
         }
-        // Download Cache
+        // Download Cache (kept in filesDir so explicit offline downloads are preserved)
         single<SimpleCache>(qualifier = named(DOWNLOAD_CACHE), createdAtStart = true) {
             provideSimpleCache(
                 context = androidContext(),
                 cacheName = "download",
                 cacheSize = -1,
                 databaseProvider = get<DatabaseProvider>(),
+                useCacheDir = false,
             )
         }
-        // Spotify Canvas Cache
+        // Spotify Canvas Cache (bounded LRU in cacheDir)
         single<SimpleCache>(qualifier = named(CANVAS_CACHE), createdAtStart = true) {
             provideSimpleCache(
                 context = androidContext(),
                 cacheName = "spotifyCanvas",
-                cacheSize = -1,
+                cacheSize = DEFAULT_CANVAS_CACHE_MB,
                 databaseProvider = get<DatabaseProvider>(),
+                useCacheDir = true,
             )
         }
         // DownloadUtils
@@ -573,17 +583,41 @@ private fun provideAudioAttributes(): AudioAttributes =
 @UnstableApi
 private fun provideDatabaseProvider(context: Context) = StandaloneDatabaseProvider(context)
 
+private val legacyCacheCleanupStarted = AtomicBoolean(false)
+
+@UnstableApi
+private fun scheduleLegacyCacheCleanup(
+    context: Context,
+    databaseProvider: DatabaseProvider,
+) {
+    if (!legacyCacheCleanupStarted.compareAndSet(false, true)) return
+    CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        val reclaimed = cleanupLegacyUserCaches(
+            filesDir = context.filesDir,
+            cacheDir = context.cacheDir,
+            onDeleteLegacyMediaCache = { legacyDir ->
+                runCatching { SimpleCache.delete(legacyDir, databaseProvider) }
+                    .onFailure { Logger.w("CacheCleanup", "SimpleCache.delete failed for ${legacyDir.name}: ${it.message}") }
+            },
+        )
+        if (reclaimed > 0L) {
+            Logger.i("CacheCleanup", "Reclaimed ${reclaimed / (1024 * 1024)} MB from legacy caches")
+        }
+    }
+}
+
 @UnstableApi
 private fun provideSimpleCache(
     context: Context,
     cacheName: String,
     cacheSize: Int = -1,
     databaseProvider: DatabaseProvider,
+    useCacheDir: Boolean = false,
 ) = SimpleCache(
-    context.filesDir.resolve(cacheName),
-    when (cacheSize) {
-        -1 -> NoOpCacheEvictor()
-        else -> LeastRecentlyUsedCacheEvictor(cacheSize * 1024 * 1024L)
+    (if (useCacheDir) context.cacheDir else context.filesDir).resolve(cacheName),
+    when {
+        cacheSize <= 0 -> NoOpCacheEvictor()
+        else -> LeastRecentlyUsedCacheEvictor(cacheSize * 1024L * 1024L)
     },
     databaseProvider,
 )

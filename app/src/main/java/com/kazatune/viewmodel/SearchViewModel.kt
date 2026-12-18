@@ -14,12 +14,12 @@ import com.maxrave.domain.extension.toGenericMediaItem
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.repository.AlbumRepository
 import com.maxrave.domain.repository.ArtistRepository
-import com.maxrave.domain.repository.HomeRepository
 import com.maxrave.domain.repository.PlaylistRepository
 import com.maxrave.domain.repository.SearchRepository
 import com.maxrave.domain.repository.SongRepository
 import com.maxrave.domain.utils.Resource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +50,6 @@ enum class SearchCategory {
 
 class SearchViewModel(
     private val searchRepository: SearchRepository,
-    private val homeRepository: HomeRepository,
     private val mediaPlayerHandler: MediaPlayerHandler,
     private val albumRepository: AlbumRepository,
     private val playlistRepository: PlaylistRepository,
@@ -88,6 +87,10 @@ class SearchViewModel(
     private val _suggestions = MutableStateFlow<List<String>>(emptyList())
     val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
 
+    private var suggestJob: Job? = null
+    private var searchJob: Job? = null
+    private var detailJob: Job? = null
+
     init {
         loadSearchHistory()
     }
@@ -101,6 +104,9 @@ class SearchViewModel(
     }
 
     fun resetSearch() {
+        suggestJob?.cancel()
+        searchJob?.cancel()
+        detailJob?.cancel()
         _searchDetailState.value = SearchDetailState.None
         _query.value = ""
         _searchResults.value = emptyList()
@@ -121,8 +127,9 @@ class SearchViewModel(
         _searchArtistsResult.value = emptyList()
         _searchPlaylistsResult.value = emptyList()
 
+        suggestJob?.cancel()
         if (newQuery.length >= 2) {
-            viewModelScope.launch(Dispatchers.IO) {
+            suggestJob = viewModelScope.launch(Dispatchers.IO) {
                 searchRepository.getSuggestQuery(newQuery).collect { resource ->
                     if (resource is Resource.Success) {
                         _suggestions.value = resource.data?.queries ?: emptyList()
@@ -136,11 +143,13 @@ class SearchViewModel(
 
     fun search(q: String = _query.value) {
         if (q.isBlank()) return
+        suggestJob?.cancel()
+        searchJob?.cancel()
         _query.value = q
         _isSearching.value = true
         _suggestions.value = emptyList()
 
-        viewModelScope.launch(Dispatchers.IO) {
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
             // Save to search history and put most recent at top
             val entry = SearchHistory(q)
             searchRepository.insertSearchHistory(entry).collect {}
@@ -239,10 +248,12 @@ class SearchViewModel(
     }
 
     fun dismissDetail() {
+        detailJob?.cancel()
         _searchDetailState.value = SearchDetailState.None
     }
 
     fun loadAlbumDetail(album: AlbumsResult) {
+        detailJob?.cancel()
         val title = album.title
         val subtitle = album.artists?.joinToString(", ") { it.name } ?: album.year
         val imageUrl = album.thumbnails?.lastOrNull()?.url
@@ -252,7 +263,7 @@ class SearchViewModel(
             imageUrl = imageUrl,
             type = "Album"
         )
-        viewModelScope.launch(Dispatchers.IO) {
+        detailJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 albumRepository.getAlbumData(album.browseId).collect { res ->
                     if (res is Resource.Success && res.data != null) {
@@ -276,6 +287,7 @@ class SearchViewModel(
     }
 
     fun loadArtistDetail(artist: ArtistsResult) {
+        detailJob?.cancel()
         val title = artist.artist
         val subtitle = "Artist"
         val imageUrl = artist.thumbnails?.lastOrNull()?.url
@@ -285,7 +297,7 @@ class SearchViewModel(
             imageUrl = imageUrl,
             type = "Artist"
         )
-        viewModelScope.launch(Dispatchers.IO) {
+        detailJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 artistRepository.getArtistData(artist.browseId).collect { res ->
                     if (res is Resource.Success && res.data != null) {
@@ -343,6 +355,7 @@ class SearchViewModel(
     }
 
     fun loadPlaylistDetail(playlist: PlaylistsResult) {
+        detailJob?.cancel()
         val title = playlist.title
         val subtitle = playlist.author ?: "Playlist"
         val imageUrl = playlist.thumbnails?.lastOrNull()?.url
@@ -352,7 +365,7 @@ class SearchViewModel(
             imageUrl = imageUrl,
             type = "Playlist"
         )
-        viewModelScope.launch(Dispatchers.IO) {
+        detailJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 playlistRepository.getFullPlaylistData(playlist.browseId, "views").collect { res ->
                     if (res is Resource.Success && !res.data?.tracks.isNullOrEmpty()) {
@@ -387,38 +400,4 @@ class SearchViewModel(
             }
         }
     }
-
-    private fun SongsResult.toTrack(): Track = Track(
-        album = this.album,
-        artists = this.artists,
-        duration = this.duration,
-        durationSeconds = this.durationSeconds,
-        isAvailable = true,
-        isExplicit = this.isExplicit ?: false,
-        likeStatus = null,
-        thumbnails = this.thumbnails,
-        title = this.title ?: "Unknown",
-        videoId = this.videoId,
-        videoType = this.videoType,
-        category = this.category,
-        feedbackTokens = this.feedbackTokens,
-        resultType = this.resultType
-    )
-
-    private fun ResultSong.toTrack(): Track = Track(
-        album = this.album,
-        artists = this.artists,
-        duration = null,
-        durationSeconds = this.durationSeconds,
-        isAvailable = this.isAvailable,
-        isExplicit = this.isExplicit,
-        likeStatus = this.likeStatus,
-        thumbnails = this.thumbnails,
-        title = this.title,
-        videoId = this.videoId,
-        videoType = this.videoType,
-        category = null,
-        feedbackTokens = null,
-        resultType = null
-    )
 }

@@ -38,14 +38,12 @@ include(
     ":spotify",
     ":lyricsService",
     ":autoEqService",
-    ":aiService",
     ":kizzy",
     ":listenTogether",
     ":media3",
     ":media3-ui",
     ":crashlytics-empty",
     ":cast-empty",
-    ":lastfm-empty",
 )
 
 // core modules
@@ -59,7 +57,6 @@ project(":lyricsService").projectDir = File(serviceDir, "lyricsService")
 project(":kotlinYtmusicScraper").projectDir = File(serviceDir, "kotlinYtmusicScraper")
 project(":spotify").projectDir = File(serviceDir, "spotify")
 project(":autoEqService").projectDir = File(serviceDir, "autoEqService")
-project(":aiService").projectDir = File(serviceDir, "aiService")
 project(":kizzy").projectDir = File(serviceDir, "kizzy")
 project(":listenTogether").projectDir = File(serviceDir, "listenTogether")
 

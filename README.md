@@ -52,11 +52,11 @@ Get the latest stable release directly from GitHub Releases:
 
 <p align="center">
   <a href="https://github.com/Roixal/Kazatune/releases/latest">
-    <img src="https://img.shields.io/badge/DOWNLOAD_LATEST_APK-v1.1.6-FF0050?style=for-the-badge&logo=android&logoColor=white" height="44" alt="Download APK" />
+    <img src="https://img.shields.io/badge/DOWNLOAD_LATEST_APK-v1.1.7-FF0050?style=for-the-badge&logo=android&logoColor=white" height="44" alt="Download APK" />
   </a>
 </p>
 
-1. Download **`SkimMusic-v1.1.6.apk`** from [GitHub Releases](https://github.com/Roixal/Kazatune/releases/latest).
+1. Download **`SkimMusic-v1.1.7.apk`** from [GitHub Releases](https://github.com/Roixal/Kazatune/releases/latest).
 2. Tap the file to install (*Allow installation from unknown sources* if prompted).
 3. Open Skim Music and stream high-quality music without ads or subscriptions!
 
@@ -65,14 +65,14 @@ Get the latest stable release directly from GitHub Releases:
 
 ---
 
-## 🚀 What's New in v1.1.6
+## 🚀 What's New in v1.1.7
 
-* **🖤 True AMOLED Black Mode & Clean OLED Surfaces:** Pure `#000000` AMOLED theme with `#08080A` card backgrounds and subtle 1dp borders for maximum battery efficiency and ultra-deep contrast.
-* **⚡ MiniPlayer Live Progress Strip:** A sleek 2dp accent progress line along the top of `MiniPlayerBar` so you always know track progress while browsing Search or Library.
-* **🖼️ Dual-Format Lyric Share Cards & Instagram Story Export:** Choose between **Portrait (up to 8 lines)** and **Landscape (4 lines)** formats. Features 1-tap direct export to **Instagram Stories** and WhatsApp.
-* **🎧 Skim Smart DJ Mixing & 60fps Transitions:** Beat and key-matched DJ crossfades with auto Camelot mixing, customizable bar length, DJ EQ filter sweeps, and fluid paint-mix visual animations.
-* **🎨 High-Contrast Monochrome & Accent Colors:** 9 vibrant UI themes (Skim Pink, Emerald Green, Electric Cyan, Royal Violet, Sunset Orange, Gold Amber, Ocean Blue, Crimson Red, Monochrome) with smart contrast logic on switches, buttons, and chips.
-* **🔋 Clean Background Lifecycle:** Media service stops and releases resources cleanly when swiped away from Recents—no ghost playback or battery drain.
+* **🎛️ Discover & Apple Music Player Skin Switch:** Toggle cleanly between the vertical **Discover** swipe feed and a full **Player** skin right from the top bar, with an Apple Music-inspired thumbless scrubber, live artwork physics, and GPU-accelerated vertical slide-wipe transitions.
+* **🔍 Unified Explore & Moods inside Search:** Browse Genres and Moods right inside the Search tab alongside `⋮` quick actions (`Play Next`, `Add to Queue`, `Add to Playlist`) on every result.
+* **🎵 Smarter Up Next Queue & Shuffle Fix:** Capped at 30 tracks with grayscaled history, auto-scroll to the active song, swipe/tap back to previous songs, and resolved the Shuffle/queue crash.
+* **🖼️ Moving Album-Art Blur in Lyrics & Audio Waveform Loader:** Continuous `Palette`-driven fluid mesh + drifting blurred album layers behind full-screen lyrics, and a custom 5-bar waveform loader replacing generic spinners.
+* **📂 Reactive Playlists & Background Migration:** Playlists open cleanly to show tracks with Shuffle, Play All, and delete controls; playlist creation/likes/downloads update live via Room `Flow`; and playlist migration runs in a foreground service with progress notification and a Cancel button.
+* **🧹 Bounded Storage Cache & Cleanup:** Added automatic cache eviction, an automated one-time cleanup of stale cache bloat on update (preserving likes, downloads, playlists, and search history), and completely removed Last.fm bloat.
 
 ---
 
@@ -130,16 +130,12 @@ Experience music discovery reinvented for modern phones:
 * **Audio Focus Management:** Graceful volume ducking during navigation announcements and automatic audio pause upon Bluetooth or headphone disconnection.
 * **System Media Player:** Full Android 13+ Notification Media Player with scrubber seekbar, lock screen artwork, and Bluetooth/Android Auto metadata support.
 
-### 📻 11. Last.fm Background Scrobbling
-* Automatic scrobbling at the 50% song completion or 4-minute milestone.
-* Real-time Now Playing broadcasts and liked song synchronizations to your Last.fm profile.
-
-### 📲 12. Android Home Screen Glance Widgets
+### 📲 11. Android Home Screen Glance Widgets
 * **Turntable Player Widget:** Interactive rotating disc launcher widget with one-tap play, pause, and skip controls.
 * **Recent Playlists Widget:** Instant launcher shortcuts to your top playlists and downloads.
 * **30-Day Insights Widget:** Glance at your top artist, total streaming hours, and listening variety.
 
-### 💎 13. Liquid Glass UI & True AMOLED Mode
+### 💎 12. Liquid Glass UI & True AMOLED Mode
 * **True AMOLED Mode:** Deep `#000000` pitch-black backgrounds with `#08080A` cards and subtle 1dp border highlights.
 * **Live MiniPlayer Progress Strip:** Ultra-thin 2dp accent progress indicator along the top edge of the player bar.
 * **9 Accent Color Themes:** Skim Pink, Emerald Green, Electric Cyan, Royal Violet, Sunset Orange, Gold Amber, Ocean Blue, Crimson Red, and Monochrome.

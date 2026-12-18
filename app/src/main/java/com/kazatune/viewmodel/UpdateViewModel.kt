@@ -41,49 +41,14 @@ class UpdateViewModel(
 
     fun checkOnAppLaunch() {
         if (!preferences.shouldCheckForUpdates()) return
-
-        viewModelScope.launch {
-            _updateStatus.value = UpdateStatus.Checking
-            val result = updateRepository.fetchLatestRelease()
-            _lastCheckedTimestamp.value = preferences.lastCheckedTimestamp
-
-            result.onSuccess { release ->
-                val latestVer = SemanticVersion.parse(release.versionName)
-                val currentVer = SemanticVersion.parse(currentVersionName)
-
-                if (latestVer != null && currentVer != null && latestVer.isNewerThan(currentVer)) {
-                    _updateStatus.value = UpdateStatus.UpdateAvailable(
-                        release = release,
-                        currentVersion = currentVersionName,
-                        isMandatory = release.isMandatory
-                    )
-
-                    // Show notification if not notified yet
-                    if (!preferences.isVersionNotified(release.versionName)) {
-                        notificationHelper.showUpdateNotification(release)
-                        preferences.recordVersionNotified(release.versionName)
-                    }
-
-                    // Only show popup automatically if not dismissed or if mandatory
-                    if (!preferences.isVersionDismissed(release.versionName) || release.isMandatory) {
-                        _showUpdateDialog.value = true
-                    }
-                } else {
-                    _updateStatus.value = UpdateStatus.NoUpdateAvailable(
-                        currentVersion = currentVersionName,
-                        lastChecked = System.currentTimeMillis()
-                    )
-                }
-            }.onFailure { error ->
-                _updateStatus.value = UpdateStatus.Error(
-                    message = error.localizedMessage ?: "Failed to check for updates",
-                    canRetry = true
-                )
-            }
-        }
+        evaluateLatestRelease(notifyUser = true, respectDismissed = true)
     }
 
     fun checkForUpdates(manual: Boolean = true) {
+        evaluateLatestRelease(notifyUser = false, respectDismissed = false)
+    }
+
+    private fun evaluateLatestRelease(notifyUser: Boolean, respectDismissed: Boolean) {
         viewModelScope.launch {
             _updateStatus.value = UpdateStatus.Checking
             val result = updateRepository.fetchLatestRelease()
@@ -99,7 +64,13 @@ class UpdateViewModel(
                         currentVersion = currentVersionName,
                         isMandatory = release.isMandatory
                     )
-                    _showUpdateDialog.value = true
+                    if (notifyUser && !preferences.isVersionNotified(release.versionName)) {
+                        notificationHelper.showUpdateNotification(release)
+                        preferences.recordVersionNotified(release.versionName)
+                    }
+                    if (!respectDismissed || !preferences.isVersionDismissed(release.versionName) || release.isMandatory) {
+                        _showUpdateDialog.value = true
+                    }
                 } else {
                     _updateStatus.value = UpdateStatus.NoUpdateAvailable(
                         currentVersion = currentVersionName,

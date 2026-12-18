@@ -18,8 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,11 +41,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.kazatune.ui.theme.AppBackground
+import com.kazatune.ui.theme.AppCardBackground
+import com.kazatune.ui.theme.AppCardBorder
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.LiquidGlassCard
 import com.kazatune.ui.theme.LiquidGlassColors
 import com.kazatune.ui.theme.LiquidGlassPill
 import com.kazatune.ui.theme.RessoAccent
+import com.kazatune.ui.theme.RessoSheetBackground
 import com.kazatune.viewmodel.TasteState
 import com.kazatune.viewmodel.TasteViewModel
 import com.maxrave.domain.data.model.browse.album.Track
@@ -65,8 +69,8 @@ fun TasteBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        containerColor = Color(0xF00D0C14),
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = RessoSheetBackground,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -92,14 +96,14 @@ fun TasteBottomSheet(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Default.AutoAwesome,
+                        imageVector = Icons.Default.GraphicEq,
                         contentDescription = null,
                         tint = RessoAccent,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "AI Music Taste Analysis",
+                        text = "Listening Profile",
                         fontFamily = DinProFamily,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
@@ -126,7 +130,7 @@ fun TasteBottomSheet(
                             CircularProgressIndicator(color = RessoAccent)
                             Spacer(modifier = Modifier.height(14.dp))
                             Text(
-                                text = "Analyzing listening telemetry & sound profile...",
+                                text = "Reading your library...",
                                 fontFamily = DinProFamily,
                                 fontSize = 14.sp,
                                 color = Color(0x99FFFFFF)
@@ -142,13 +146,13 @@ fun TasteBottomSheet(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        // 1. Persona Card (Apple Liquid Glass)
+                        // 1. Listening Summary Card
                         item {
-                            LiquidGlassCard(
+                            androidx.compose.material3.Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(22.dp),
-                                backgroundColor = Color(0x35232334),
-                                borderBrush = LiquidGlassColors.GlassBorderBrush
+                                shape = RoundedCornerShape(16.dp),
+                                color = AppCardBackground,
+                                border = AppCardBorder
                             ) {
                                 Column(modifier = Modifier.padding(18.dp)) {
                                     Row(
@@ -161,21 +165,24 @@ fun TasteBottomSheet(
                                             fontFamily = DinProFamily,
                                             fontSize = 20.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = Color.White,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(Color(0x33FF0050))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                        ) {
-                                            Text(
-                                                text = "${p.varietyScore}% Variety",
-                                                fontFamily = DinProFamily,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = RessoAccent
-                                            )
+                                        if (p.totalSongsAnalyzed > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(RessoAccent.copy(alpha = 0.16f))
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${p.varietyScore}% Variety",
+                                                    fontFamily = DinProFamily,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = RessoAccent
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -186,40 +193,40 @@ fun TasteBottomSheet(
                                         color = Color(0xCCFFFFFF),
                                         fontWeight = FontWeight.Medium
                                     )
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Text(
                                         text = p.description,
                                         fontFamily = DinProFamily,
                                         fontSize = 13.sp,
-                                        color = Color(0xAAFFFFFF),
+                                        color = Color(0x99FFFFFF),
                                         lineHeight = 18.sp
                                     )
                                 }
                             }
                         }
 
-                        // 2. Genres & Top Artists Liquid Glass Pill Row
+                        // 2. Library Breakdown & Top Artists
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                // Top Genres
-                                LiquidGlassCard(
+                                androidx.compose.material3.Surface(
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(18.dp),
-                                    backgroundColor = Color(0x281C1B28)
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = AppCardBackground,
+                                    border = AppCardBorder
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Text(
-                                            text = "Sonic DNA",
+                                            text = "Library",
                                             fontFamily = DinProFamily,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0x88FFFFFF)
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
-                                        p.topGenres.forEach { (genre, pct) ->
+                                        p.libraryBreakdown.forEach { (label, count) ->
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -227,13 +234,13 @@ fun TasteBottomSheet(
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Text(
-                                                    text = genre,
+                                                    text = label,
                                                     fontFamily = DinProFamily,
                                                     fontSize = 12.sp,
                                                     color = Color.White
                                                 )
                                                 Text(
-                                                    text = "$pct%",
+                                                    text = count.toString(),
                                                     fontFamily = DinProFamily,
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -244,31 +251,55 @@ fun TasteBottomSheet(
                                     }
                                 }
 
-                                // Top Artists
-                                LiquidGlassCard(
+                                androidx.compose.material3.Surface(
                                     modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(18.dp),
-                                    backgroundColor = Color(0x281C1B28)
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = AppCardBackground,
+                                    border = AppCardBorder
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Text(
-                                            text = "Key Influences",
+                                            text = "Top Artists",
                                             fontFamily = DinProFamily,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0x88FFFFFF)
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
-                                        p.topArtists.take(3).forEach { artist ->
+                                        if (p.topArtists.isEmpty()) {
                                             Text(
-                                                text = "• $artist",
+                                                text = "No saved artists yet",
                                                 fontFamily = DinProFamily,
                                                 fontSize = 12.sp,
-                                                color = Color.White,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                color = Color(0x77FFFFFF),
                                                 modifier = Modifier.padding(vertical = 3.dp)
                                             )
+                                        } else {
+                                            p.topArtists.take(3).forEach { (artist, count) ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 3.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = artist,
+                                                        fontFamily = DinProFamily,
+                                                        fontSize = 12.sp,
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "$count",
+                                                        fontFamily = DinProFamily,
+                                                        fontSize = 12.sp,
+                                                        color = Color(0x88FFFFFF)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -285,7 +316,7 @@ fun TasteBottomSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "AI Sound Recommendations",
+                                    text = "Recommended For You",
                                     fontFamily = DinProFamily,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,

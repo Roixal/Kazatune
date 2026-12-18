@@ -71,16 +71,12 @@ kotlin {
             dependencies {
                 implementation(projects.common)
                 implementation(projects.domain)
-                implementation(projects.aiService)
                 implementation(projects.autoEqService)
                 implementation(projects.lyricsService)
                 implementation(projects.spotify)
                 implementation(projects.kotlinYtmusicScraper)
                 implementation(projects.kizzy)
                 implementation(projects.listenTogether)
-
-                // Last.fm (gated: real scrobbler for full builds, no-op stub for FOSS builds)
-                implementation(projects.lastfmEmpty)
 
                 implementation(libs.kotlin.stdlib)
                 // Add KMP dependencies here

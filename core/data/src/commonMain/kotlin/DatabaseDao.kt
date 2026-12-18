@@ -232,6 +232,9 @@ interface DatabaseDao {
         offset: Int,
     ): List<SongEntity>
 
+    @Query("SELECT * FROM song WHERE liked = 1 ORDER BY favoriteAt DESC")
+    fun getLikedSongsAsFlow(): Flow<List<SongEntity>>
+
     /**
      * Liked songs crediting [channelId] anywhere in their artist list — the "Liked songs" row on an
      * artist's page and the list it opens (issue #2524).
@@ -452,6 +455,9 @@ interface DatabaseDao {
         offset: Int,
     ): List<SongEntity>
 
+    @Query("SELECT * FROM song WHERE downloadState = 3")
+    fun getDownloadedSongsAsFlow(): Flow<List<SongEntity>>
+
     @Query("SELECT * FROM song WHERE downloadState = 1 OR downloadState = 2 LIMIT :limit OFFSET :offset")
     suspend fun getDownloadingSongs(
         limit: Int,
@@ -637,6 +643,9 @@ interface DatabaseDao {
         limit: Int,
         offset: Int,
     ): List<LocalPlaylistEntity>
+
+    @Query("SELECT * FROM local_playlist ORDER BY inLibrary DESC")
+    fun getAllLocalPlaylistsAsFlow(): Flow<List<LocalPlaylistEntity>>
 
     @Query("SELECT * FROM local_playlist WHERE downloadState = 1 OR downloadState = 2 LIMIT :limit OFFSET :offset")
     suspend fun getAllDownloadingLocalPlaylists(

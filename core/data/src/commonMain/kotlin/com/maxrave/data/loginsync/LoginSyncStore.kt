@@ -21,7 +21,6 @@ internal class LoginSyncStore(
             if (dataStore.loggedIn.first() == TRUE && dataStore.cookie.first().isNotEmpty()) add(LoginSyncService.YOUTUBE)
             if (dataStore.spdc.first().isNotEmpty()) add(LoginSyncService.SPOTIFY)
             if (dataStore.discordToken.first().isNotEmpty()) add(LoginSyncService.DISCORD)
-            if (dataStore.lastfmSessionKey.first().isNotEmpty()) add(LoginSyncService.LASTFM)
         }
 
     suspend fun bundle(services: Set<LoginSyncService>): LoginBundle =
@@ -40,12 +39,6 @@ internal class LoginSyncStore(
                 },
             spotifySpDc = if (LoginSyncService.SPOTIFY in services) dataStore.spdc.first() else null,
             discordToken = if (LoginSyncService.DISCORD in services) dataStore.discordToken.first() else null,
-            lastfm =
-                if (LoginSyncService.LASTFM in services) {
-                    LastfmLogin(dataStore.lastfmSessionKey.first(), dataStore.lastfmUsername.first())
-                } else {
-                    null
-                },
         )
 
     /** Writes [bundle] over this device's sign-ins and returns the services it carried. */
@@ -66,10 +59,6 @@ internal class LoginSyncStore(
             bundle.discordToken?.takeIf { it.isNotEmpty() }?.let {
                 dataStore.setDiscordToken(it)
                 add(LoginSyncService.DISCORD)
-            }
-            bundle.lastfm?.takeIf { it.sessionKey.isNotEmpty() }?.let {
-                dataStore.setLastfmSession(sessionKey = it.sessionKey, username = it.username)
-                add(LoginSyncService.LASTFM)
             }
         }
 

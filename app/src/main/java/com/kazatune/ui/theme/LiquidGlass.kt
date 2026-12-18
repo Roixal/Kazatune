@@ -28,20 +28,20 @@ import androidx.compose.ui.unit.dp
  * subtle surface sheen, and depth gradients without GPU render penalties.
  */
 object LiquidGlassColors {
-    // Glass bases
-    val GlassSurface = Color(0x2D252836)
-    val GlassSurfaceDark = Color(0x4014131D)
-    val GlassSurfaceLight = Color(0x353B3E52)
-    val GlassHighlight = Color(0x3DFFFFFF)
-    val GlassHighlightSubtle = Color(0x1AFFFFFF)
+    // Smoked translucent bases (high enough opacity to keep text legible when scrolling underneath)
+    val GlassSurface = Color(0xCC181820)
+    val GlassSurfaceDark = Color(0xEB0E0E13)
+    val GlassSurfaceLight = Color(0xD923232E)
+    val GlassHighlight = Color(0x28FFFFFF)
+    val GlassHighlightSubtle = Color(0x14FFFFFF)
 
-    // Specular border gradients
+    // Subtle specular border gradients
     val GlassBorderBrush = Brush.linearGradient(
         colors = listOf(
-            Color(0x65FFFFFF),
-            Color(0x20FFFFFF),
-            Color(0x08FFFFFF),
             Color(0x30FFFFFF),
+            Color(0x14FFFFFF),
+            Color(0x0AFFFFFF),
+            Color(0x1CFFFFFF),
         )
     )
 

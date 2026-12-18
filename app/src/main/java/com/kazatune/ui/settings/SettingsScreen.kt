@@ -12,6 +12,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import coil3.compose.AsyncImage
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -22,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,8 +66,10 @@ import com.kazatune.viewmodel.UpdateViewModel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -97,9 +101,12 @@ import com.kazatune.ui.theme.AppAccentState
 import com.kazatune.ui.theme.AppBackground
 import com.kazatune.ui.theme.AppCardBackground
 import com.kazatune.ui.theme.AppCardBorder
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
+import com.kazatune.ui.theme.RessoDivider
 import com.kazatune.ui.theme.RessoOnAccent
+import com.kazatune.updater.model.UpdateStatus
 import com.kazatune.viewmodel.SettingsViewModel
 import org.koin.androidx.compose.koinViewModel
 
@@ -113,11 +120,10 @@ fun SettingsScreen(
     val canvasEnabled by settingsViewModel.canvasEnabled.collectAsStateWithLifecycle()
     val normalizeVolume by settingsViewModel.normalizeVolume.collectAsStateWithLifecycle()
     val cacheSizeMb by settingsViewModel.cacheSizeMb.collectAsStateWithLifecycle()
+    val songCacheLimitMb by settingsViewModel.songCacheLimitMb.collectAsStateWithLifecycle()
     val sleepTimerState by settingsViewModel.sleepTimerState.collectAsStateWithLifecycle()
     val isYtMusicLoggedIn by settingsViewModel.isYtMusicLoggedIn.collectAsStateWithLifecycle()
     val sponsorBlockEnabled by settingsViewModel.sponsorBlockEnabled.collectAsStateWithLifecycle()
-    val lastfmUsername by settingsViewModel.lastfmUsername.collectAsStateWithLifecycle()
-    val lastfmScrobbleEnabled by settingsViewModel.lastfmScrobbleEnabled.collectAsStateWithLifecycle()
     val crossfadeEnabled by settingsViewModel.crossfadeEnabled.collectAsStateWithLifecycle()
     val crossfadeDuration by settingsViewModel.crossfadeDuration.collectAsStateWithLifecycle()
     val crossfadeDjMode by settingsViewModel.crossfadeDjMode.collectAsStateWithLifecycle()
@@ -126,6 +132,7 @@ fun SettingsScreen(
     val equalizerBands by settingsViewModel.equalizerBands.collectAsStateWithLifecycle()
     val equalizerBassBoost by settingsViewModel.equalizerBassBoost.collectAsStateWithLifecycle()
     val isAutoUpdateEnabled by updateViewModel.isAutoUpdateEnabled.collectAsStateWithLifecycle()
+    val updateStatus by updateViewModel.updateStatus.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
 
@@ -167,10 +174,7 @@ fun SettingsScreen(
     var showCrossfadeDurationDialog by remember { mutableStateOf(false) }
     var showWebLoginDialog by remember { mutableStateOf(false) }
     var showCookieImportDialog by remember { mutableStateOf(false) }
-    var showLastfmDialog by remember { mutableStateOf(false) }
     var cookieInputText by remember { mutableStateOf("") }
-    var lastfmUsernameInput by remember { mutableStateOf("") }
-    var lastfmSessionKeyInput by remember { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -182,10 +186,7 @@ fun SettingsScreen(
         // Screen Header
         Text(
             text = "Settings",
-            fontFamily = DinProFamily,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
+            style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
 
@@ -194,25 +195,20 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .weight(1f),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 190.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Section: Appearance & UI Color
-            item {
-                SettingsSectionHeader("Appearance")
-            }
-
+            // Section 1: Appearance
+            item { SettingsSectionHeader("Appearance") }
             item {
                 val activeAccent = RessoAccent
                 var showAccentPicker by remember { mutableStateOf(false) }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppCardBackground,
-border = AppCardBorder,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showAccentPicker = !showAccentPicker }
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                SettingsGroupCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showAccentPicker = !showAccentPicker }
+                            .padding(16.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -222,8 +218,8 @@ border = AppCardBorder,
                                 Text(
                                     text = "UI Accent Color",
                                     fontFamily = DinProFamily,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     color = Color.White
                                 )
                                 val activeName = AccentColorPresets.firstOrNull { it.color == activeAccent }?.name ?: "Custom"
@@ -237,10 +233,10 @@ border = AppCardBorder,
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(
                                     modifier = Modifier
-                                        .size(24.dp)
+                                        .size(22.dp)
                                         .clip(CircleShape)
                                         .background(activeAccent)
-                                        .border(2.dp, Color.White, CircleShape)
+                                        .border(1.5.dp, Color.White, CircleShape)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
@@ -310,31 +306,21 @@ border = AppCardBorder,
                             }
                         }
                     }
+                    SettingsGroupDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Default.Wallpaper,
+                        title = "AMOLED Pure Black Mode",
+                        subtitle = "Use true #000000 black backgrounds across the app",
+                        checked = AppAccentState.amoledModeEnabled,
+                        onCheckedChange = { AppAccentState.setAmoledModeEnabled(context, it) }
+                    )
                 }
             }
 
+            // Section 2: Account & Library Sync
+            item { SettingsSectionHeader("Account & Library Sync") }
             item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.Wallpaper,
-                    title = "AMOLED Pure Black Mode",
-                    subtitle = "Use true #000000 black backgrounds across the app to save battery",
-                    checked = AppAccentState.amoledModeEnabled,
-                    onCheckedChange = { AppAccentState.setAmoledModeEnabled(context, it) }
-                )
-            }
-
-            // Section: YouTube Music Account
-            item {
-                SettingsSectionHeader("Account & Library Sync")
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppCardBackground,
-border = AppCardBorder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                SettingsGroupCard {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -342,16 +328,16 @@ border = AppCardBorder,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF252430)),
+                                    .background(AppChipSurface),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = if (isYtMusicLoggedIn) Icons.Default.CheckCircle else Icons.Default.AccountCircle,
                                     contentDescription = null,
                                     tint = if (isYtMusicLoggedIn) Color(0xFF4CAF50) else RessoAccent,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
 
@@ -375,7 +361,7 @@ border = AppCardBorder,
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         if (isYtMusicLoggedIn) {
                             Button(
@@ -433,7 +419,7 @@ border = AppCardBorder,
                                 Button(
                                     onClick = { showCookieImportDialog = true },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF282732),
+                                        containerColor = AppChipSurface,
                                         contentColor = Color.White
                                     ),
                                     shape = RoundedCornerShape(14.dp),
@@ -459,218 +445,216 @@ border = AppCardBorder,
                 }
             }
 
-            // Section: Audio & Playback
+            // Section 3: Audio & Playback
+            item { SettingsSectionHeader("Audio & Playback") }
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("Audio & Playback")
+                SettingsGroupCard {
+                    SettingsItemRow(
+                        icon = Icons.Default.HighQuality,
+                        title = "Audio Quality",
+                        subtitle = quality,
+                        onClick = { showQualityDialog = true }
+                    )
+                    SettingsGroupDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        title = "Normalize Volume",
+                        subtitle = "Maintains consistent volume across songs",
+                        checked = normalizeVolume,
+                        onCheckedChange = { settingsViewModel.toggleNormalizeVolume(it) }
+                    )
+                    SettingsGroupDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Default.Wallpaper,
+                        title = "Canvas Motion Loops",
+                        subtitle = "Stream short animated video loops when available",
+                        checked = canvasEnabled,
+                        onCheckedChange = { settingsViewModel.toggleCanvas(it) }
+                    )
+                    SettingsGroupDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Default.Bolt,
+                        title = "SponsorBlock & Segment Skipping",
+                        subtitle = "Skip sponsor segments, intros, and non-music interludes",
+                        checked = sponsorBlockEnabled,
+                        onCheckedChange = { settingsViewModel.toggleSponsorBlock(it) }
+                    )
+                    SettingsGroupDivider()
+                    SettingsItemRow(
+                        icon = Icons.Default.GraphicEq,
+                        title = "10-Band Studio Equalizer",
+                        subtitle = if (equalizerEnabled) "Active • Preset: $equalizerPreset" else "Bypassed (Flat)",
+                        onClick = { showEqualizerSheet = true }
+                    )
+                }
             }
 
-            item {
-                SettingsItemCard(
-                    icon = Icons.Default.HighQuality,
-                    title = "Audio Quality",
-                    subtitle = quality,
-                    onClick = { showQualityDialog = true }
-                )
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.AutoMirrored.Filled.VolumeUp,
-                    title = "Normalize Volume",
-                    subtitle = "Maintains consistent volume across songs",
-                    checked = normalizeVolume,
-                    onCheckedChange = { settingsViewModel.toggleNormalizeVolume(it) }
-                )
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.Wallpaper,
-                    title = "Canvas Motion Loops",
-                    subtitle = "Stream short animated video loops when available",
-                    checked = canvasEnabled,
-                    onCheckedChange = { settingsViewModel.toggleCanvas(it) }
-                )
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.Bolt,
-                    title = "SponsorBlock & Segment Skipping",
-                    subtitle = "Skip sponsor segments, intros, and non-music interludes",
-                    checked = sponsorBlockEnabled,
-                    onCheckedChange = { settingsViewModel.toggleSponsorBlock(it) }
-                )
-            }
-
-            // Section: DJ Mix & Crossfade
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("DJ Mix & Crossfade")
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.GraphicEq,
-                    title = "Skim DJ Mix & Crossfade",
-                    subtitle = "Seamless DJ transitions between songs (also customizable per playlist in Library)",
-                    checked = crossfadeEnabled,
-                    onCheckedChange = { settingsViewModel.toggleCrossfade(it) }
-                )
-            }
-
+            // Section 4: DJ Mix & Crossfade
+            item { SettingsSectionHeader("DJ Mix & Crossfade") }
             item {
                 val mixLabel = when (crossfadeDuration) {
                     com.maxrave.domain.manager.DataStoreManager.CROSSFADE_DURATION_AUTO -> "Auto (BPM & Camelot Key Mix)"
                     else -> "${crossfadeDuration / 1000}s Crossfade"
                 }
-                SettingsItemCard(
-                    icon = Icons.Default.GraphicEq,
-                    title = "Mix Transition Style",
-                    subtitle = mixLabel,
-                    onClick = { showCrossfadeDurationDialog = true }
-                )
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.GraphicEq,
-                    title = "DJ EQ Filter Sweeps",
-                    subtitle = "Apply low-pass & high-pass sweeps during crossfades",
-                    checked = crossfadeDjMode,
-                    onCheckedChange = { settingsViewModel.toggleCrossfadeDjMode(it) }
-                )
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.Wallpaper,
-                    title = "DJ Transition Animation",
-                    subtitle = "Show full-screen paint-mix album animation while DJ mixing",
-                    checked = AppAccentState.djMixAnimationEnabled,
-                    onCheckedChange = { AppAccentState.setDjMixAnimationEnabled(context, it) }
-                )
-            }
-
-            // Section: Equalizer & Sound Effects
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("Equalizer & Sound Effects")
-            }
-
-            item {
-                SettingsItemCard(
-                    icon = Icons.Default.GraphicEq,
-                    title = "10-Band Studio Equalizer",
-                    subtitle = if (equalizerEnabled) "Active • Preset: $equalizerPreset" else "Bypassed (Flat)",
-                    onClick = { showEqualizerSheet = true }
-                )
-            }
-
-            // Section: Storage & Cache
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("Storage & Cache")
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppCardBackground,
-border = AppCardBorder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF252430)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Storage,
-                                contentDescription = null,
-                                tint = RessoAccent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Cached Audio Data",
-                                fontFamily = DinProFamily,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = cacheSizeMb,
-                                fontFamily = DinProFamily,
-                                fontSize = 13.sp,
-                                color = Color(0x99FFFFFF)
-                            )
-                        }
-
-                        Button(
-                            onClick = { settingsViewModel.clearCache() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF2C2B36),
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CleaningServices,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Clear",
-                                fontFamily = DinProFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
+                SettingsGroupCard {
+                    SettingsSwitchRow(
+                        icon = Icons.Default.GraphicEq,
+                        title = "Skim DJ Mix & Crossfade",
+                        subtitle = "Seamless transitions between songs (customizable per playlist in Library)",
+                        checked = crossfadeEnabled,
+                        onCheckedChange = { settingsViewModel.toggleCrossfade(it) }
+                    )
+                    SettingsGroupDivider()
+                    SettingsItemRow(
+                        icon = Icons.Default.GraphicEq,
+                        title = "Mix Transition Style",
+                        subtitle = mixLabel,
+                        onClick = { showCrossfadeDurationDialog = true }
+                    )
+                    SettingsGroupDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Default.GraphicEq,
+                        title = "DJ EQ Filter Sweeps",
+                        subtitle = "Apply low-pass & high-pass sweeps during crossfades",
+                        checked = crossfadeDjMode,
+                        onCheckedChange = { settingsViewModel.toggleCrossfadeDjMode(it) }
+                    )
+                    SettingsGroupDivider()
+                    SettingsSwitchRow(
+                        icon = Icons.Default.Wallpaper,
+                        title = "DJ Transition Animation",
+                        subtitle = "Show full-screen artwork transition while DJ mixing",
+                        checked = AppAccentState.djMixAnimationEnabled,
+                        onCheckedChange = { AppAccentState.setDjMixAnimationEnabled(context, it) }
+                    )
                 }
             }
 
-            // Section: Sleep Timer
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("Sleep Timer")
-            }
-
+            // Section 5: Storage & Timer
+            item { SettingsSectionHeader("Storage & Timer") }
             item {
                 val timerMinutes = if (sleepTimerState.timeRemaining > 0) sleepTimerState.timeRemaining else 0
                 val timerText = if (timerMinutes > 0) "$timerMinutes min remaining" else "Timer Off"
+                SettingsGroupCard {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AppChipSurface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Storage,
+                                    contentDescription = null,
+                                    tint = RessoAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppCardBackground,
-border = AppCardBorder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                            Spacer(modifier = Modifier.width(14.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Stream & Canvas Cache",
+                                    fontFamily = DinProFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "$cacheSizeMb • Keeps downloads & library",
+                                    fontFamily = DinProFamily,
+                                    fontSize = 13.sp,
+                                    color = Color(0x99FFFFFF)
+                                )
+                            }
+
+                            Button(
+                                onClick = { settingsViewModel.clearCache() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppChipSurface,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(16.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CleaningServices,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Clear",
+                                    fontFamily = DinProFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Max stream cache (applies on next start)",
+                            fontFamily = DinProFamily,
+                            fontSize = 12.sp,
+                            color = Color(0x99FFFFFF)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val cacheLimitOptions = listOf(
+                                256 to "256 MB",
+                                512 to "512 MB",
+                                1024 to "1 GB",
+                                2048 to "2 GB"
+                            )
+                            cacheLimitOptions.forEach { (limitMb, label) ->
+                                val isSelected = songCacheLimitMb == limitMb
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = if (isSelected) RessoAccent else AppChipSurface,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { settingsViewModel.setSongCacheLimitMb(limitMb) }
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontFamily = DinProFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) RessoOnAccent else Color(0xCCFFFFFF),
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsGroupDivider()
+
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF252430)),
+                                    .background(AppChipSurface),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -699,7 +683,7 @@ border = AppCardBorder,
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -708,7 +692,7 @@ border = AppCardBorder,
                             items(presetMinutes) { min ->
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF252430),
+                                    color = AppChipSurface,
                                     modifier = Modifier.clickable { settingsViewModel.setSleepTimer(min) }
                                 ) {
                                     Text(
@@ -724,7 +708,7 @@ border = AppCardBorder,
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF252430),
+                                    color = AppChipSurface,
                                     modifier = Modifier.clickable { showSleepTimerSheet = true }
                                 ) {
                                     Text(
@@ -740,7 +724,7 @@ border = AppCardBorder,
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = Color(0x33FF0050),
+                                    color = Color(0x28FF4D4F),
                                     modifier = Modifier.clickable { settingsViewModel.setSleepTimer(0) }
                                 ) {
                                     Text(
@@ -748,7 +732,7 @@ border = AppCardBorder,
                                         fontFamily = DinProFamily,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = RessoAccent,
+                                        color = Color(0xFFFF6B6B),
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                                     )
                                 }
@@ -758,125 +742,41 @@ border = AppCardBorder,
                 }
             }
 
-            // Section: Last.fm Scrobbling
+            // Section 6: Updates & About
+            item { SettingsSectionHeader("Updates & About") }
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("Last.fm Scrobbling")
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.Radio,
-                    title = "Auto Background Scrobbling",
-                    subtitle = if (lastfmUsername.isNotBlank()) "Automatic scrobbling active for $lastfmUsername" else "Auto-logs plays locally & syncs to Last.fm once connected",
-                    checked = lastfmScrobbleEnabled,
-                    onCheckedChange = { settingsViewModel.toggleLastfmScrobble(it) }
-                )
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppCardBackground,
-border = AppCardBorder,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showLastfmDialog = true }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF252430)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (lastfmUsername.isNotBlank()) Icons.Default.CheckCircle else Icons.Default.AccountCircle,
-                                contentDescription = null,
-                                tint = if (lastfmUsername.isNotBlank()) Color(0xFF4CAF50) else RessoAccent,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (lastfmUsername.isNotBlank()) "Last.fm: $lastfmUsername" else "Connect Last.fm Account",
-                                fontFamily = DinProFamily,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = if (lastfmUsername.isNotBlank()) "Tap to manage account or disconnect" else "Tap to connect your Last.fm username",
-                                fontFamily = DinProFamily,
-                                fontSize = 13.sp,
-                                color = Color(0x99FFFFFF)
-                            )
-                        }
-                    }
+                val updateBadgeText = when (updateStatus) {
+                    is UpdateStatus.UpdateAvailable -> "Update available"
+                    is UpdateStatus.Downloading -> "Downloading..."
+                    is UpdateStatus.ReadyToInstall -> "Ready to install"
+                    else -> null
                 }
-            }
-
-            // Section: App Updates
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("App Updates")
-            }
-
-            item {
-                AppUpdatesCard(
-                    updateViewModel = updateViewModel,
-                    onOpenDialog = { updateViewModel.openDialog() }
-                )
-            }
-
-            item {
-                SettingsSwitchCard(
-                    icon = Icons.Default.Sync,
-                    title = "Automatic Update Checking",
-                    subtitle = "Periodically check for updates in the background",
-                    checked = isAutoUpdateEnabled,
-                    onCheckedChange = { updateViewModel.toggleAutoUpdate(it) }
-                )
-            }
-
-            // Section: About Skim Music
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                SettingsSectionHeader("About")
-            }
-
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = AppCardBackground,
-border = AppCardBorder,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showAboutScreen = true }
-                ) {
+                SettingsGroupCard {
+                    SettingsSwitchRow(
+                        icon = Icons.Default.Sync,
+                        title = "Automatic Update Checking",
+                        subtitle = "Periodically check for updates in the background",
+                        checked = isAutoUpdateEnabled,
+                        onCheckedChange = { updateViewModel.toggleAutoUpdate(it) }
+                    )
+                    SettingsGroupDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clickable { showAboutScreen = true }
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF252430)),
+                                    .background(AppChipSurface),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -889,7 +789,7 @@ border = AppCardBorder,
                             Spacer(modifier = Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = "About Skim Music",
+                                    text = "About & Updates",
                                     fontFamily = DinProFamily,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -897,10 +797,26 @@ border = AppCardBorder,
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Version ${updateViewModel.currentVersionName} • Features & Developers",
+                                    text = "Version ${updateViewModel.currentVersionName} • Release Notes & Info",
                                     fontFamily = DinProFamily,
                                     fontSize = 12.sp,
                                     color = Color(0x88FFFFFF)
+                                )
+                            }
+                        }
+                        if (updateBadgeText != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = RessoAccent.copy(alpha = 0.16f),
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Text(
+                                    text = updateBadgeText,
+                                    fontFamily = DinProFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = RessoAccent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -1197,90 +1113,6 @@ border = AppCardBorder,
             }
         )
     }
-
-    // Last.fm Connection Dialog
-    if (showLastfmDialog) {
-        AlertDialog(
-            onDismissRequest = { showLastfmDialog = false },
-            containerColor = Color(0xFF1E1D26),
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Text(
-                    text = if (lastfmUsername.isNotBlank()) "Last.fm Account" else "Connect Last.fm",
-                    fontFamily = DinProFamily,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column {
-                    if (lastfmUsername.isNotBlank()) {
-                        Text(
-                            text = "Currently connected as: $lastfmUsername",
-                            fontFamily = DinProFamily,
-                            color = Color(0xCCFFFFFF),
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = {
-                                settingsViewModel.logoutLastfm()
-                                showLastfmDialog = false
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF3366)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Disconnect Account", fontFamily = DinProFamily, fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        Text(
-                            text = "Enter your Last.fm username and optional session key to enable scrobbling.",
-                            fontFamily = DinProFamily,
-                            color = Color(0xAAFFFFFF),
-                            fontSize = 13.sp
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = lastfmUsernameInput,
-                            onValueChange = { lastfmUsernameInput = it },
-                            label = { Text("Last.fm Username", color = Color(0x88FFFFFF)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = lastfmSessionKeyInput,
-                            onValueChange = { lastfmSessionKeyInput = it },
-                            label = { Text("Session Key (Optional)", color = Color(0x88FFFFFF)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                if (lastfmUsername.isBlank()) {
-                    TextButton(
-                        onClick = {
-                            if (lastfmUsernameInput.isNotBlank()) {
-                                val sk = lastfmSessionKeyInput.ifBlank { "skim_session_${lastfmUsernameInput.trim()}" }
-                                settingsViewModel.saveLastfmSession(sk, lastfmUsernameInput.trim())
-                                settingsViewModel.toggleLastfmScrobble(true)
-                            }
-                            showLastfmDialog = false
-                        }
-                    ) {
-                        Text("Connect", fontFamily = DinProFamily, color = RessoAccent, fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLastfmDialog = false }) {
-                    Text("Close", fontFamily = DinProFamily, color = Color(0x88FFFFFF))
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -1288,136 +1120,151 @@ fun SettingsSectionHeader(title: String) {
     Text(
         text = title,
         fontFamily = DinProFamily,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
         color = RessoAccent,
-        modifier = Modifier.padding(bottom = 2.dp)
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
     )
 }
 
 @Composable
-fun SettingsItemCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
+private fun SettingsGroupCard(
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         color = AppCardBackground,
-border = AppCardBorder,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
+        border = AppCardBorder,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF252430)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = RessoAccent,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontFamily = DinProFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontFamily = DinProFamily,
-                    fontSize = 13.sp,
-                    color = Color(0x99FFFFFF)
-                )
-            }
-        }
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
 }
 
 @Composable
-fun SettingsSwitchCard(
+private fun SettingsGroupDivider() {
+    HorizontalDivider(
+        color = RessoDivider,
+        modifier = Modifier.padding(start = 68.dp, end = 16.dp)
+    )
+}
+
+@Composable
+private fun SettingsItemRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    iconTint: Color = RessoAccent,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(AppChipSurface),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = DinProFamily,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontFamily = DinProFamily,
+                fontSize = 12.sp,
+                color = Color(0x99FFFFFF)
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+            contentDescription = null,
+            tint = Color(0x55FFFFFF),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = AppCardBackground,
-border = AppCardBorder,
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(40.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(AppChipSurface),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF252430)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = RessoAccent,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontFamily = DinProFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontFamily = DinProFamily,
-                    fontSize = 12.sp,
-                    color = Color(0x99FFFFFF)
-                )
-            }
-
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = RessoOnAccent,
-                    checkedTrackColor = RessoAccent,
-                    uncheckedThumbColor = Color(0x88FFFFFF),
-                    uncheckedTrackColor = Color(0xFF2C2B36)
-                )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = RessoAccent,
+                modifier = Modifier.size(22.dp)
             )
         }
+
+        Spacer(modifier = Modifier.width(14.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = DinProFamily,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontFamily = DinProFamily,
+                fontSize = 12.sp,
+                color = Color(0x99FFFFFF)
+            )
+        }
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = RessoOnAccent,
+                checkedTrackColor = RessoAccent,
+                uncheckedThumbColor = Color(0x88FFFFFF),
+                uncheckedTrackColor = AppChipSurface
+            )
+        )
     }
 }
 
@@ -1500,7 +1347,7 @@ border = AppCardBorder,
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "Version ${updateViewModel.currentVersionName} (Stable Release)",
+                                    text = "Version ${updateViewModel.currentVersionName}",
                                     fontFamily = DinProFamily,
                                     fontSize = 12.sp,
                                     color = RessoAccent
@@ -1547,16 +1394,16 @@ border = AppCardBorder,
                         Spacer(modifier = Modifier.height(10.dp))
 
                         val features = listOf(
-                            "📱 Vertical Discovery Feed" to "Endless swipeable feed seeded from your current listening vibe",
-                            "🎤 Aesthetic Full-Screen Lyrics" to "Synced scrolling lyrics with blurred backdrop, tap-to-seek & offset calibration",
-                            "🌊 Dynamic Fluid Mesh Gradient" to "Real-time Palette API color extraction for living album backdrops",
-                            "🎧 Skim Smart DJ Mixing" to "Auto BPM/Camelot key transitions, EQ sweeps, and paint-mix visual transitions",
-                            "🖥️ Widescreen Studio Landscape Mode" to "Borderless split layout with large animated lyrics and album art",
-                            "🎨 Custom Accent Colors & AMOLED" to "9 UI accent themes including Monochrome plus true #000000 AMOLED mode",
-                            "🎯 Hook Jump & 10s Canvas Showcase" to "Jump straight to the chorus and showcase looping Canvas videos after 10s",
-                            "🎛️ 10-Band Studio Equalizer" to "Built-in presets, custom band sliders, and bass boost",
-                            "🔄 Universal Playlist Import" to "Smart scored matching from playlist links, URLs, or tracklists",
-                            "🛡️ SponsorBlock & Last.fm" to "Automatic non-music segment skipping and background scrobbling"
+                            "Vertical Discovery Feed" to "Swipeable feed seeded from what you are listening to",
+                            "Synced Lyrics" to "Scrolling lyrics with tap-to-seek and timing offset controls",
+                            "Album Backdrop" to "Adaptive color gradients sampled from the current cover",
+                            "Smart DJ Mixing" to "Auto BPM/key crossfades, filter sweeps, and artwork transitions",
+                            "Landscape Mode" to "Split layout with large synced lyrics and album art",
+                            "Themes & AMOLED" to "Nine accent presets including Monochrome and true black",
+                            "Hook Jump & Canvas" to "Skip to the chorus and show looping Canvas motion clips",
+                            "10-Band Equalizer" to "Presets, per-band sliders, and bass boost",
+                            "Playlist Import" to "Match and import playlists from links or tracklists",
+                            "SponsorBlock" to "Skip non-music segments automatically in the background"
                         )
 
                         features.forEach { (title, desc) ->
@@ -1620,8 +1467,8 @@ border = AppCardBorder,
                             )
                         }
                         Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = "Release",
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = "Open Release Page",
                             tint = RessoAccent,
                             modifier = Modifier.size(22.dp)
                         )

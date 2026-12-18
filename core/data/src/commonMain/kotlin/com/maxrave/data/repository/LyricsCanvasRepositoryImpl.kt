@@ -37,7 +37,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.simpmusic.aiservice.AiClient
 import org.simpmusic.lyrics.SimpMusicLyricsApiException
 import org.simpmusic.lyrics.SimpMusicLyricsClient
 import org.simpmusic.lyrics.am.AMAlbumResource
@@ -58,7 +57,6 @@ internal class LyricsCanvasRepositoryImpl(
     private val youTube: YouTube,
     private val spotify: Spotify,
     private val simpMusicLyrics: SimpMusicLyricsClient,
-    private val aiClient: AiClient,
 ) : LyricsCanvasRepository {
     /**
      * Video ids whose animated artwork is being searched right now, so the same track is never sent
@@ -653,25 +651,6 @@ internal class LyricsCanvasRepositoryImpl(
         simpMusicLyrics
             .selectAMRendition(master, AM_MIN_RENDITION_WIDTH)
             .getOrNull() ?: master
-
-    override fun getAITranslationLyrics(
-        lyrics: Lyrics,
-        targetLanguage: String,
-    ): Flow<Resource<Lyrics>> =
-        flow {
-            runCatching {
-                Logger.w("AI Translation", "targetLanguage: $targetLanguage")
-                aiClient
-                    .translateLyrics(lyrics, targetLanguage)
-                    .onSuccess { translatedLyrics ->
-                        Logger.d("AI Translation", "translated ${translatedLyrics.lines?.size ?: 0} lines")
-                        emit(Resource.Success(translatedLyrics))
-                    }.onFailure { throwable ->
-                        Logger.e("AI Translation", "Error: ${throwable.message}")
-                        emit(Resource.Error<Lyrics>("Translation failed"))
-                    }
-            }
-        }.flowOn(Dispatchers.IO)
 
     // SimpMusic Lyrics
     private val simpMusicLyricsTag = "SimpMusicLyricsRepository"

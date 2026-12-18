@@ -46,7 +46,7 @@ import com.kazatune.ui.theme.LiquidGlassCard
 import com.kazatune.ui.theme.LiquidGlassColors
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
-import com.kazatune.viewmodel.MigrationState
+import com.kazatune.migration.MigrationState
 import com.kazatune.viewmodel.PlaylistMigrationViewModel
 import org.koin.androidx.compose.koinViewModel
 
@@ -61,7 +61,9 @@ fun PlaylistMigrationDialog(
     var rawInput by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = {
-        migrationViewModel.resetState()
+        if (state !is MigrationState.Processing) {
+            migrationViewModel.resetState()
+        }
         onDismissRequest()
     }) {
         LiquidGlassCard(
@@ -102,7 +104,9 @@ fun PlaylistMigrationDialog(
 
                     IconButton(
                         onClick = {
-                            migrationViewModel.resetState()
+                            if (state !is MigrationState.Processing) {
+                                migrationViewModel.resetState()
+                            }
                             onDismissRequest()
                         },
                         modifier = Modifier.size(28.dp)
@@ -223,6 +227,56 @@ fun PlaylistMigrationDialog(
                                     fontSize = 12.sp,
                                     color = Color(0x88FFFFFF)
                                 )
+                            }
+                            Spacer(modifier = Modifier.height(18.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                TextButton(
+                                    onClick = { migrationViewModel.cancelMigration() },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Cancel", color = Color(0xFFFF5252), fontFamily = DinProFamily, fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = { onDismissRequest() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0x22FFFFFF), contentColor = Color.White),
+                                    shape = RoundedCornerShape(18.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Background", fontFamily = DinProFamily, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    is MigrationState.Cancelled -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = Color(0xAAFFFFFF),
+                                modifier = Modifier.size(40.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Import Cancelled",
+                                fontFamily = DinProFamily,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            TextButton(
+                                onClick = { migrationViewModel.resetState() }
+                            ) {
+                                Text("Start Over", color = RessoAccent, fontFamily = DinProFamily, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

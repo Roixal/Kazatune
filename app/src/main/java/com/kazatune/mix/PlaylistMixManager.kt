@@ -180,31 +180,8 @@ class PlaylistMixManager(context: Context) {
         return root.toString(2)
     }
 
-    fun parseImportedMixedPlaylist(rawJson: String, newPlaylistId: String): ImportedMixPlaylist? {
-        return try {
-            val root = JSONObject(rawJson)
-            if (!root.has("skim_mix_version") || !root.has("tracks")) return null
-            val title = root.optString("title", "Mixed Playlist")
-            val tracksArray = root.getJSONArray("tracks")
-            val queries = mutableListOf<Pair<String, String>>()
-            for (i in 0 until tracksArray.length()) {
-                val item = tracksArray.getJSONObject(i)
-                val vid = item.optString("videoId", "")
-                val tTitle = item.optString("title", "")
-                val artist = item.optString("artist", "")
-                queries.add(vid to "$tTitle $artist".trim())
-            }
-            val mixObj = root.optJSONObject("mix")
-            val parsedSettings = if (mixObj != null) {
-                deserializeSettings(newPlaylistId, mixObj.toString()).copy(mixEnabled = true)
-            } else {
-                PlaylistMixSettings(playlistId = newPlaylistId, mixEnabled = true)
-            }
-            ImportedMixPlaylist(title = title, trackQueries = queries, settings = parsedSettings)
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun parseImportedMixedPlaylist(rawJson: String, newPlaylistId: String): ImportedMixPlaylist? =
+        Companion.parseImportedMixedPlaylist(rawJson, newPlaylistId)
 
     private fun loadAll(): Map<String, PlaylistMixSettings> {
         val result = mutableMapOf<String, PlaylistMixSettings>()
@@ -236,39 +213,67 @@ class PlaylistMixManager(context: Context) {
         return obj.toString()
     }
 
-    private fun deserializeSettings(playlistId: String, json: String): PlaylistMixSettings {
-        val obj = JSONObject(json)
-        val mixEnabled = obj.optBoolean("mixEnabled", false)
-        val preset = runCatching { MixPreset.valueOf(obj.optString("preset", "AUTO")) }
-            .getOrDefault(MixPreset.AUTO)
-        val bars = obj.optInt("bars", 8)
-        val djFilterEnabled = obj.optBoolean("djFilterEnabled", true)
-        val overridesMap = mutableMapOf<String, PairTransition>()
-        val overridesObj = obj.optJSONObject("pairOverrides")
-        if (overridesObj != null) {
-            val keys = overridesObj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val tObj = overridesObj.optJSONObject(key) ?: continue
-                val tPreset = runCatching { MixPreset.valueOf(tObj.optString("preset", "AUTO")) }
-                    .getOrDefault(MixPreset.AUTO)
-                val tBars = tObj.optInt("bars", 8)
-                val tEq = runCatching { MixEqFilter.valueOf(tObj.optString("eqFilter", "AUTO")) }
-                    .getOrDefault(MixEqFilter.AUTO)
-                overridesMap[key] = PairTransition(tPreset, tBars, tEq)
-            }
-        }
-        return PlaylistMixSettings(
-            playlistId = playlistId,
-            mixEnabled = mixEnabled,
-            preset = preset,
-            bars = bars,
-            djFilterEnabled = djFilterEnabled,
-            pairOverrides = overridesMap
-        )
-    }
+    private fun deserializeSettings(playlistId: String, json: String): PlaylistMixSettings =
+        Companion.deserializeSettings(playlistId, json)
 
     companion object {
+        internal fun parseImportedMixedPlaylist(rawJson: String, newPlaylistId: String): ImportedMixPlaylist? {
+            return try {
+                val root = JSONObject(rawJson)
+                if (!root.has("skim_mix_version") || !root.has("tracks")) return null
+                val title = root.optString("title", "Mixed Playlist")
+                val tracksArray = root.getJSONArray("tracks")
+                val queries = mutableListOf<Pair<String, String>>()
+                for (i in 0 until tracksArray.length()) {
+                    val item = tracksArray.getJSONObject(i)
+                    val vid = item.optString("videoId", "")
+                    val tTitle = item.optString("title", "")
+                    val artist = item.optString("artist", "")
+                    queries.add(vid to "$tTitle $artist".trim())
+                }
+                val mixObj = root.optJSONObject("mix")
+                val parsedSettings = if (mixObj != null) {
+                    deserializeSettings(newPlaylistId, mixObj.toString()).copy(mixEnabled = true)
+                } else {
+                    PlaylistMixSettings(playlistId = newPlaylistId, mixEnabled = true)
+                }
+                ImportedMixPlaylist(title = title, trackQueries = queries, settings = parsedSettings)
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun deserializeSettings(playlistId: String, json: String): PlaylistMixSettings {
+            val obj = JSONObject(json)
+            val mixEnabled = obj.optBoolean("mixEnabled", false)
+            val preset = runCatching { MixPreset.valueOf(obj.optString("preset", "AUTO")) }
+                .getOrDefault(MixPreset.AUTO)
+            val bars = obj.optInt("bars", 8)
+            val djFilterEnabled = obj.optBoolean("djFilterEnabled", true)
+            val overridesMap = mutableMapOf<String, PairTransition>()
+            val overridesObj = obj.optJSONObject("pairOverrides")
+            if (overridesObj != null) {
+                val keys = overridesObj.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val tObj = overridesObj.optJSONObject(key) ?: continue
+                    val tPreset = runCatching { MixPreset.valueOf(tObj.optString("preset", "AUTO")) }
+                        .getOrDefault(MixPreset.AUTO)
+                    val tBars = tObj.optInt("bars", 8)
+                    val tEq = runCatching { MixEqFilter.valueOf(tObj.optString("eqFilter", "AUTO")) }
+                        .getOrDefault(MixEqFilter.AUTO)
+                    overridesMap[key] = PairTransition(tPreset, tBars, tEq)
+                }
+            }
+            return PlaylistMixSettings(
+                playlistId = playlistId,
+                mixEnabled = mixEnabled,
+                preset = preset,
+                bars = bars,
+                djFilterEnabled = djFilterEnabled,
+                pairOverrides = overridesMap
+            )
+        }
         private val MAJOR_CAMELOT = mapOf(
             "C" to "8B", "G" to "9B", "D" to "10B", "A" to "11B", "E" to "12B", "B" to "1B",
             "F#" to "2B", "GB" to "2B", "C#" to "3B", "DB" to "3B", "G#" to "4B", "AB" to "4B",

@@ -67,9 +67,12 @@ import com.kazatune.mix.MixEqFilter
 import com.kazatune.mix.MixPreset
 import com.kazatune.mix.PairTransition
 import com.kazatune.mix.PlaylistMixSettings
+import com.kazatune.ui.theme.AppCardBackground
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
+import com.kazatune.ui.theme.RessoSecondaryAccent
 import com.kazatune.viewmodel.TrackAudioMeta
 import com.maxrave.domain.data.model.browse.album.Track
 
@@ -116,17 +119,13 @@ fun PlaylistMixSheet(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(RessoAccent, Color(0xFF00E5FF))
-                                )
-                            ),
+                            .background(RessoAccent.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Default.GraphicEq,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = RessoAccent,
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -164,7 +163,7 @@ fun PlaylistMixSheet(
                             Icon(
                                 imageVector = Icons.Default.Share,
                                 contentDescription = "Share Mixed Playlist",
-                                tint = Color(0xFF00E5FF)
+                                tint = RessoAccent
                             )
                         }
                     }
@@ -183,10 +182,10 @@ fun PlaylistMixSheet(
             // Master Mix Toggle + Play Mixed Button
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF1C1B24),
+                color = AppCardBackground,
                 border = BorderStroke(
                     1.dp,
-                    if (settings.mixEnabled) Color(0x6600E5FF) else Color(0x18FFFFFF)
+                    if (settings.mixEnabled) RessoAccent.copy(alpha = 0.45f) else Color(0x18FFFFFF)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -250,7 +249,7 @@ fun PlaylistMixSheet(
                             val selected = settings.preset == preset
                             Surface(
                                 shape = CircleShape,
-                                color = if (selected) RessoAccent else Color(0xFF22212C),
+                                color = if (selected) RessoAccent else AppChipSurface,
                                 modifier = Modifier.clickable {
                                     onUpdateSettings(settings.copy(preset = preset))
                                 }
@@ -280,10 +279,10 @@ fun PlaylistMixSheet(
                                 val selected = settings.bars == barCount
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) Color(0x3300E5FF) else Color(0xFF1F1E28),
+                                    color = if (selected) RessoAccent.copy(alpha = 0.16f) else AppChipSurface,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (selected) Color(0xFF00E5FF) else Color.Transparent
+                                        if (selected) RessoAccent else Color.Transparent
                                     ),
                                     modifier = Modifier.clickable {
                                         onUpdateSettings(settings.copy(bars = barCount))
@@ -294,7 +293,7 @@ fun PlaylistMixSheet(
                                         fontFamily = DinProFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color(0xFF00E5FF) else Color(0xBBFFFFFF),
+                                        color = if (selected) RessoAccent else Color(0xBBFFFFFF),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
@@ -303,7 +302,7 @@ fun PlaylistMixSheet(
 
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (settings.djFilterEnabled) Color(0x33FF0050) else Color(0xFF1F1E28),
+                            color = if (settings.djFilterEnabled) RessoAccent.copy(alpha = 0.16f) else AppChipSurface,
                             border = BorderStroke(
                                 1.dp,
                                 if (settings.djFilterEnabled) RessoAccent else Color.Transparent
@@ -431,7 +430,7 @@ fun PlaylistMixSheet(
                                         fontFamily = DinProFamily,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF00E5FF),
+                                        color = RessoAccent,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
@@ -484,7 +483,7 @@ fun PlaylistMixSheet(
                                 fontFamily = DinProFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF00E5FF)
+                                color = RessoAccent
                             )
                         }
                     }
@@ -563,12 +562,12 @@ fun PlaylistMixSheet(
                             val isSel = selectedPreset == preset
                             Surface(
                                 shape = CircleShape,
-                                color = if (isSel) RessoAccent else Color(0xFF282734),
+                                color = if (isSel) RessoAccent else AppChipSurface,
                                 modifier = Modifier.clickable { selectedPreset = preset }
                             ) {
                                 Text(
                                     text = preset.label,
-                                    color = Color.White,
+                                    color = if (isSel) RessoOnAccent else Color.White,
                                     fontSize = 12.sp,
                                     fontFamily = DinProFamily,
                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
@@ -585,13 +584,13 @@ fun PlaylistMixSheet(
                                 val isSel = selectedBars == bars
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (isSel) Color(0x3300E5FF) else Color(0xFF282734),
-                                    border = BorderStroke(1.dp, if (isSel) Color(0xFF00E5FF) else Color.Transparent),
+                                    color = if (isSel) RessoAccent.copy(alpha = 0.16f) else AppChipSurface,
+                                    border = BorderStroke(1.dp, if (isSel) RessoAccent else Color.Transparent),
                                     modifier = Modifier.clickable { selectedBars = bars }
                                 ) {
                                     Text(
                                         text = "$bars bars",
-                                        color = if (isSel) Color(0xFF00E5FF) else Color.White,
+                                        color = if (isSel) RessoAccent else Color.White,
                                         fontSize = 12.sp,
                                         fontFamily = DinProFamily,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -610,12 +609,12 @@ fun PlaylistMixSheet(
                             val isSel = selectedEq == eq
                             Surface(
                                 shape = CircleShape,
-                                color = if (isSel) Color(0xFF00E5FF) else Color(0xFF282734),
+                                color = if (isSel) RessoAccent else AppChipSurface,
                                 modifier = Modifier.clickable { selectedEq = eq }
                             ) {
                                 Text(
                                     text = eq.label,
-                                    color = if (isSel) Color.Black else Color.White,
+                                    color = if (isSel) RessoOnAccent else Color.White,
                                     fontSize = 11.sp,
                                     fontFamily = DinProFamily,
                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
@@ -693,8 +692,8 @@ private fun TransitionCurvePreview(
             }
         }
 
-        drawPath(path = outgoingPath, color = Color(0xFFFF0050), style = Stroke(width = 3f))
-        drawPath(path = incomingPath, color = Color(0xFF00E5FF), style = Stroke(width = 3f))
+        drawPath(path = outgoingPath, color = RessoAccent, style = Stroke(width = 3f))
+        drawPath(path = incomingPath, color = RessoSecondaryAccent, style = Stroke(width = 3f))
         drawLine(
             color = Color(0x33FFFFFF),
             start = Offset(w * 0.5f, 0f),

@@ -85,6 +85,8 @@ internal class LocalDataSource(
         offset,
     )
 
+    fun getDownloadedSongsAsFlow() = databaseDao.getDownloadedSongsAsFlow()
+
     fun getDownloadedVideoIdListFromListVideoIdAsFlow(listVideoId: List<String>) = databaseDao.getDownloadedVideoIdByListVideoId(listVideoId)
 
     suspend fun getDownloadingSongs(
@@ -156,6 +158,8 @@ internal class LocalDataSource(
         limit,
         offset,
     )
+
+    fun getLikedSongsAsFlow() = databaseDao.getLikedSongsAsFlow()
 
     fun getLikedSongsByArtist(channelId: String) = databaseDao.getLikedSongsByArtist(channelId)
 
@@ -406,6 +410,8 @@ internal class LocalDataSource(
         limit,
         offset,
     )
+
+    fun getAllLocalPlaylistsAsFlow() = databaseDao.getAllLocalPlaylistsAsFlow()
 
     suspend fun getAllDownloadingLocalPlaylists(
         limit: Int,

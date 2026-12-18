@@ -72,7 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -277,7 +277,7 @@ fun LyricShareDialog(
                                 color = Color(0x33FF0050)
                             ) {
                                 Text(
-                                    text = "⚡ Skim Music",
+                                    text = "Skim Music",
                                     fontFamily = DinProFamily,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -509,7 +509,7 @@ private suspend fun generateLyricStoryBitmap(
                 .data(artUrl)
                 .allowHardware(false)
                 .build()
-            albumBitmap = (ImageLoader(context).execute(req) as? SuccessResult)?.image?.toBitmap()
+            albumBitmap = (SingletonImageLoader.get(context).execute(req) as? SuccessResult)?.image?.toBitmap()
         } catch (_: Exception) {}
     }
 
@@ -550,26 +550,16 @@ private suspend fun generateLyricStoryBitmap(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), scrimPaint)
     }
 
-    // 4. Accent ambient glow circles (Resso Red + Cyan)
-    val glowPaintAccent = Paint().apply {
+    // 4. Subtle upper vignette so artwork and quote typography lead without neon blobs
+    val vignettePaint = Paint().apply {
         isAntiAlias = true
         shader = android.graphics.RadialGradient(
-            200f, 300f, 600f,
-            intArrayOf(android.graphics.Color.argb(70, 255, 0, 80), android.graphics.Color.TRANSPARENT),
+            width / 2f, height * 0.35f, 900f,
+            intArrayOf(android.graphics.Color.argb(38, 255, 255, 255), android.graphics.Color.TRANSPARENT),
             null, Shader.TileMode.CLAMP
         )
     }
-    canvas.drawCircle(200f, 300f, 600f, glowPaintAccent)
-
-    val glowPaintCyan = Paint().apply {
-        isAntiAlias = true
-        shader = android.graphics.RadialGradient(
-            880f, 1500f, 550f,
-            intArrayOf(android.graphics.Color.argb(55, 0, 229, 255), android.graphics.Color.TRANSPARENT),
-            null, Shader.TileMode.CLAMP
-        )
-    }
-    canvas.drawCircle(880f, 1500f, 550f, glowPaintCyan)
+    canvas.drawCircle(width / 2f, height * 0.35f, 900f, vignettePaint)
 
     // 5. High-Res Central Album Art (rounded rect)
     val isLongQuote = selectedQuote.lines().size > 4
@@ -663,7 +653,7 @@ private suspend fun generateLyricStoryBitmap(
     staticLayout.draw(canvas)
     canvas.restore()
 
-    // 9. Bottom Branding Badge ("⚡ SKIM MUSIC")
+    // Bottom Branding Badge ("SKIM MUSIC")
     val badgeWidth = 420f
     val badgeHeight = 76f
     val badgeLeft = (width - badgeWidth) / 2f
@@ -694,7 +684,7 @@ private suspend fun generateLyricStoryBitmap(
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
-    canvas.drawText("⚡ SKIM MUSIC", width / 2f, badgeTop + 48f, badgeTextPaint)
+    canvas.drawText("SKIM MUSIC", width / 2f, badgeTop + 48f, badgeTextPaint)
 
     val footerSubPaint = TextPaint().apply {
         isAntiAlias = true
@@ -729,7 +719,7 @@ private suspend fun generateLyricLandscapeBitmap(
                 .data(artUrl)
                 .allowHardware(false)
                 .build()
-            albumBitmap = (ImageLoader(context).execute(req) as? SuccessResult)?.image?.toBitmap()
+            albumBitmap = (SingletonImageLoader.get(context).execute(req) as? SuccessResult)?.image?.toBitmap()
         } catch (_: Exception) {}
     }
 
@@ -885,7 +875,7 @@ private suspend fun generateLyricLandscapeBitmap(
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         textAlign = Paint.Align.CENTER
     }
-    canvas.drawText("⚡ SKIM MUSIC", badgeLeft + badgeWidth / 2f, badgeTop + 44f, badgeTextPaint)
+    canvas.drawText("SKIM MUSIC", badgeLeft + badgeWidth / 2f, badgeTop + 44f, badgeTextPaint)
 
     val footerSubPaint = TextPaint().apply {
         isAntiAlias = true

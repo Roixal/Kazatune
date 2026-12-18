@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kazatune.ui.theme.AppCardBackground
 import com.kazatune.ui.theme.AppCardBorder
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
@@ -80,7 +81,7 @@ fun AppUpdatesCard(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF252430)),
+                        .background(AppChipSurface),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -116,7 +117,7 @@ fun AppUpdatesCard(
             // Status Details Container
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF201F2B),
+                color = AppChipSurface,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
@@ -369,7 +370,7 @@ fun AppUpdatesCard(
                         // Idle, Checking, NoUpdateAvailable, Error
                         Button(
                             onClick = { updateViewModel.checkForUpdates(manual = true) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252430)),
+                            colors = ButtonDefaults.buttonColors(containerColor = AppChipSurface),
                             shape = RoundedCornerShape(10.dp),
                             enabled = status !is UpdateStatus.Checking,
                             modifier = Modifier.weight(1f)

@@ -54,8 +54,7 @@ import kotlinx.coroutines.withContext
 
 enum class SkimTab {
     FOR_YOU,
-    EXPLORE,
-    MOODS
+    PLAYER
 }
 
 data class ExploreCategory(
@@ -157,34 +156,51 @@ class SkimViewModel(
     }
 
     fun createPlaylistAndAddTrack(name: String, track: Track, onResult: (Boolean, String) -> Unit) {
-        if (name.isBlank()) return
+        val trimmedName = name.trim()
+        if (trimmedName.isBlank()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val songEntity = track.toSongEntity()
                 val newPlaylist = LocalPlaylistEntity(
-                    title = name.trim(),
-                    tracks = listOf(track.videoId)
+                    title = trimmedName,
+                    tracks = emptyList()
                 )
                 localPlaylistRepository.insertLocalPlaylist(newPlaylist, "Playlist created").collect { res ->
-                    if (res is LocalResource.Success) {
-                        val created = localPlaylistRepository.getAllLocalPlaylists().first().firstOrNull { it.title == name.trim() }
-                        if (created != null) {
-                            localPlaylistRepository.addTrackToLocalPlaylist(
-                                id = created.id,
-                                song = songEntity,
-                                successMessage = "Added to \"${created.title}\"",
-                                updatedYtMessage = "",
-                                errorMessage = "Failed to add"
-                            ).collect {
+                    when (res) {
+                        is LocalResource.Success -> {
+                            val created = localPlaylistRepository.getAllLocalPlaylists().first()
+                                .filter { it.title == trimmedName }
+                                .maxByOrNull { it.id }
+                            if (created != null) {
+                                localPlaylistRepository.addTrackToLocalPlaylist(
+                                    id = created.id,
+                                    song = songEntity,
+                                    successMessage = "Created & added to \"${created.title}\"",
+                                    updatedYtMessage = "",
+                                    errorMessage = "Failed to add"
+                                ).collect { addRes ->
+                                    when (addRes) {
+                                        is LocalResource.Success -> withContext(Dispatchers.Main) {
+                                            onResult(true, "Created & added to \"${created.title}\"")
+                                        }
+                                        is LocalResource.Error -> withContext(Dispatchers.Main) {
+                                            onResult(false, addRes.message ?: "Failed to add")
+                                        }
+                                        else -> {}
+                                    }
+                                }
+                            } else {
                                 withContext(Dispatchers.Main) {
-                                    onResult(true, "Created & added to \"${created.title}\"")
+                                    onResult(false, "Playlist created, but failed to find it")
                                 }
                             }
-                        } else {
+                        }
+                        is LocalResource.Error -> {
                             withContext(Dispatchers.Main) {
-                                onResult(true, "Created & added to \"$name\"")
+                                onResult(false, res.message ?: "Error creating playlist")
                             }
                         }
+                        else -> {}
                     }
                 }
             } catch (e: Exception) {
@@ -220,7 +236,7 @@ class SkimViewModel(
     val downloadingVideoIds: StateFlow<Set<String>> = _downloadingVideoIds.asStateFlow()
 
     // Active Mood Chip Filter (Component 5)
-    private val _activeMood = MutableStateFlow("⚡ All")
+    private val _activeMood = MutableStateFlow("All")
     val activeMood: StateFlow<String> = _activeMood.asStateFlow()
 
     private val _moodTracks = MutableStateFlow<List<Track>>(emptyList())
@@ -263,23 +279,31 @@ class SkimViewModel(
     private val _blacklistedArtists = MutableStateFlow<Set<String>>(emptySet())
     val blacklistedArtists: StateFlow<Set<String>> = _blacklistedArtists.asStateFlow()
 
+    private val _showDiscRefreshTip = MutableStateFlow(true)
+    val showDiscRefreshTip: StateFlow<Boolean> = _showDiscRefreshTip.asStateFlow()
+
+    fun dismissDiscRefreshTip() {
+        _showDiscRefreshTip.value = false
+    }
+
     // Sleep Timer State exposed from handler
     val sleepTimerState = mediaPlayerHandler.sleepTimerState
 
     private var lyricsJob: Job? = null
     private var radioJob: Job? = null
+    private var exploreJob: Job? = null
+    private var moodJob: Job? = null
     private var progressTickerJob: Job? = null
     private var manualSwitchJob: Job? = null
     private var pairSyncJob: Job? = null
     private var refreshCounter = 0
+    @Volatile
     private var loadingMore = false
-    private var lastScrobbledVideoId: String? = null
-    private var trackStartEpochSeconds: Long = 0L
     private val cachedMoodParams = mutableMapOf<String, String>()
     private val recentlyQueuedVideoIds = LinkedHashSet<String>()
 
     init {
-        loadFeed(SkimTab.FOR_YOU)
+        loadFeed()
         observeLikedAndDownloaded()
         observePlayback()
         observeSponsorBlock()
@@ -340,7 +364,6 @@ class SkimViewModel(
                     if (dur > 0) {
                         _totalDurationMs.value = dur
                     }
-                    checkLastFmScrobble(pos, dur)
                 }
                 delay(200)
             }
@@ -370,15 +393,16 @@ class SkimViewModel(
     fun selectSkimTab(tab: SkimTab) {
         if (_skimTab.value == tab) return
         _skimTab.value = tab
-        if (tab == SkimTab.EXPLORE && _exploreCategories.value.isEmpty()) {
-            loadExploreData()
-        } else if (tab == SkimTab.MOODS && _moodTracks.value.isEmpty()) {
-            loadMoodTracks(_activeMood.value)
+    }
+
+    fun ensureExploreLoaded() {
+        if (_exploreCategories.value.isEmpty()) {
+            loadExploreData(_selectedGenre.value)
         }
     }
 
     /**
-     * Refresh/Reset feed: when on For You and a song is active, seed a fresh
+     * Refresh/Reset feed: when a song is active, seed a fresh
      * similar-songs stream from what the user was listening to and play a similar song.
      */
     fun refreshFeed() {
@@ -386,52 +410,46 @@ class SkimViewModel(
         _isRefreshing.value = true
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                if (_skimTab.value == SkimTab.FOR_YOU) {
-                    val seedTrack = _tracks.value.getOrNull(_currentIndex.value)
-                        ?: mediaPlayerHandler.nowPlayingState.value.track
-                    val seedId = seedTrack?.videoId
-                        ?.takeIf { it.isNotBlank() }
-                        ?: mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId.takeIf { it.isNotBlank() }
+                val seedTrack = _tracks.value.getOrNull(_currentIndex.value)
+                    ?: mediaPlayerHandler.nowPlayingState.value.track
+                val seedId = seedTrack?.videoId
+                    ?.takeIf { it.isNotBlank() }
+                    ?: mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId.takeIf { it.isNotBlank() }
 
-                    if (!seedId.isNullOrBlank()) {
-                        val similar = fetchDiverseSimilarTracks(seedId, setOf(seedId))
-                        if (similar.isNotEmpty()) {
-                            withContext(Dispatchers.Main) {
-                                setTracksAndPlay(similar, 0)
-                            }
-                            return@launch
+                if (!seedId.isNullOrBlank()) {
+                    val similar = fetchDiverseSimilarTracks(seedId, setOf(seedId))
+                    if (similar.isNotEmpty()) {
+                        withContext(Dispatchers.Main) {
+                            setTracksAndPlay(similar, 0)
                         }
+                        return@launch
                     }
+                }
 
-                    // Fallback if no active track or radio returned empty
-                    if (refreshCounter % 2 == 1) {
-                        homeRepository.getNewRelease("New Releases", "Videos").collect { res ->
-                            if (res is Resource.Success && !res.data.isNullOrEmpty()) {
-                                val list = res.data!!.flatMap { it.contents }.filterNotNull().map { it.toTrack() }.shuffled()
-                                if (list.isNotEmpty()) {
-                                    withContext(Dispatchers.Main) {
-                                        setTracksAndPlay(list, 0)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        homeRepository.getHomeData(viewString = "views", songString = "songs").collect { res ->
-                            if (res is Resource.Success) {
-                                val shelves = res.data?.second ?: emptyList()
-                                val list = shelves.flatMap { it.contents }.filterNotNull().map { it.toTrack() }.shuffled()
-                                if (list.isNotEmpty()) {
-                                    withContext(Dispatchers.Main) {
-                                        setTracksAndPlay(list, 0)
-                                    }
+                // Fallback if no active track or radio returned empty
+                if (refreshCounter % 2 == 1) {
+                    homeRepository.getNewRelease("New Releases", "Videos").collect { res ->
+                        if (res is Resource.Success && !res.data.isNullOrEmpty()) {
+                            val list = res.data!!.flatMap { it.contents }.filterNotNull().map { it.toTrack() }.shuffled()
+                            if (list.isNotEmpty()) {
+                                withContext(Dispatchers.Main) {
+                                    setTracksAndPlay(list, 0)
                                 }
                             }
                         }
                     }
-                } else if (_skimTab.value == SkimTab.EXPLORE) {
-                    loadExploreData(_selectedGenre.value)
                 } else {
-                    selectMood(_activeMood.value)
+                    homeRepository.getHomeData(viewString = "views", songString = "songs").collect { res ->
+                        if (res is Resource.Success) {
+                            val shelves = res.data?.second ?: emptyList()
+                            val list = shelves.flatMap { it.contents }.filterNotNull().map { it.toTrack() }.shuffled()
+                            if (list.isNotEmpty()) {
+                                withContext(Dispatchers.Main) {
+                                    setTracksAndPlay(list, 0)
+                                }
+                            }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -441,10 +459,12 @@ class SkimViewModel(
         }
     }
 
-    fun loadFeed(tab: SkimTab = _skimTab.value) {
+    fun loadFeed() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 homeRepository.getHomeData(viewString = "views", songString = "songs").collect { resource ->
+                    if (_tracks.value.size > 1) return@collect
+
                     if (resource is Resource.Success) {
                         val homeItems = resource.data?.second ?: emptyList()
                         val list = mutableListOf<Track>()
@@ -475,18 +495,16 @@ class SkimViewModel(
 
                             val similar = fetchDiverseSimilarTracks(activeVideoId, setOf(activeVideoId))
                             val fallbackHome = list.distinctBy { it.videoId }.filter { it.videoId != activeVideoId }.shuffled()
-                            val queueTracks = listOf(currentTrack) + (if (similar.isNotEmpty()) similar else fallbackHome)
+                            val capped = enforceQueueLimit(
+                                listOf(currentTrack) + (if (similar.isNotEmpty()) similar else fallbackHome),
+                                0
+                            )
+                            val queueTracks = capped.tracks
 
                             withContext(Dispatchers.Main) {
                                 _tracks.value = queueTracks
-                                _currentIndex.value = 0
-                                mediaPlayerHandler.setQueueData(
-                                    QueueData.Data(
-                                        listTracks = queueTracks,
-                                        playlistType = PlaylistType.RADIO,
-                                        playlistId = "SKIM_FEED"
-                                    )
-                                )
+                                _currentIndex.value = capped.currentIndex
+                                syncQueueMetadata(queueTracks)
                                 queueTracks.getOrNull(1)?.let { nextTrack ->
                                     if (mediaPlayerHandler.player.mediaItemCount <= 1) {
                                         mediaPlayerHandler.addMediaItemList(
@@ -513,7 +531,7 @@ class SkimViewModel(
                             }
                         } else if (!isPlaying) {
                             // Fallback to New Releases if no playlists
-                            homeRepository.getNewRelease("New Releases", "Music Videos").collect { nRes ->
+                            homeRepository.getNewRelease("New Releases", "Videos").collect { nRes ->
                                 val nList = nRes.data?.firstOrNull()?.contents?.mapNotNull { c ->
                                     if (c != null) {
                                         val vid = c.videoId ?: c.playEndpoint?.videoId
@@ -524,6 +542,14 @@ class SkimViewModel(
                                     setTracksAndPlay(nList, 0)
                                 }
                             }
+                        }
+                    } else if (resource is Resource.Error) {
+                        val activeVideoId = mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId
+                        if (activeVideoId.isNotBlank() && !loadingMore) {
+                            val currentTrack = _tracks.value.firstOrNull { it.videoId == activeVideoId }
+                                ?: mediaPlayerHandler.nowPlayingState.value.track
+                                ?: createFallbackTrack(mediaPlayerHandler.nowPlayingState.value)
+                            fetchRadioQueue(activeVideoId, currentTrack)
                         }
                     }
                 }
@@ -542,7 +568,8 @@ class SkimViewModel(
      * Bug 10: Rich YouTube Music style Explore screen with categorized carousels
      */
     fun loadExploreData(genre: String = "All") {
-        viewModelScope.launch(Dispatchers.IO) {
+        exploreJob?.cancel()
+        exploreJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val categories = mutableListOf<ExploreCategory>()
 
@@ -570,12 +597,12 @@ class SkimViewModel(
                     if (res is Resource.Success && !res.data.isNullOrEmpty()) {
                         val tracks = res.data!!.flatMap { it.contents }.filterNotNull().map { it.toTrack() }
                         if (tracks.isNotEmpty()) {
-                            categories.add(ExploreCategory("🔥 New Releases", tracks.take(12)))
+                            categories.add(ExploreCategory("New Releases", tracks.take(12)))
                         }
                     }
                 }
 
-                // 2. Charts / Trending
+                // 2. Charts / Trending & Recommended Quick Picks (single Home feed fetch)
                 homeRepository.getHomeData(viewString = "views", songString = "songs").collect { res ->
                     if (res is Resource.Success) {
                         val shelves = res.data?.second ?: emptyList()
@@ -588,15 +615,8 @@ class SkimViewModel(
                             ?.filterNotNull()
                             ?.map { it.toTrack() } ?: emptyList()
                         if (chartTracks.isNotEmpty()) {
-                            categories.add(ExploreCategory("📈 Top Trending Charts", chartTracks.take(12)))
+                            categories.add(ExploreCategory("Top Charts", chartTracks.take(12)))
                         }
-                    }
-                }
-
-                // 3. Recommended & Quick Picks
-                homeRepository.getHomeData(viewString = "views", songString = "songs").collect { res ->
-                    if (res is Resource.Success) {
-                        val shelves = res.data?.second ?: emptyList()
                         shelves.take(3).forEach { shelf ->
                             val tracks = shelf.contents.filterNotNull().map { it.toTrack() }
                             if (tracks.isNotEmpty()) {
@@ -635,10 +655,11 @@ class SkimViewModel(
                             .distinctBy { it.videoId }
                         val remainingPool = pool.filter { it.videoId != lastTrack?.videoId }.shuffled()
                         val newCycle = if (lastTrack != null) remainingPool + listOf(lastTrack) else remainingPool
-                        _tracks.value = newCycle
-                        _currentIndex.value = 0
-                        playTrackAt(0)
-                        _sponsorBlockToast.value = "🔀 New shuffle cycle started"
+                        val cappedCycle = enforceQueueLimit(newCycle, 0)
+                        _tracks.value = cappedCycle.tracks
+                        _currentIndex.value = cappedCycle.currentIndex
+                        playTrackAt(cappedCycle.currentIndex)
+                        _sponsorBlockToast.value = "New shuffle cycle started"
                     } else {
                         val lastTrack = _tracks.value.lastOrNull()
                         if (lastTrack != null && !loadingMore) {
@@ -685,9 +706,12 @@ class SkimViewModel(
                                 withContext(Dispatchers.IO) { songRepository.getSongById(videoId).firstOrNull()?.toTrack() }
                             } else null
                             val newTrack = state.track ?: dbTrack ?: createFallbackTrack(state)
-                            val merged = listOf(newTrack) + currentList.filter { it.videoId != videoId }
-                            _tracks.value = merged
-                            _currentIndex.value = 0
+                            val merged = enforceQueueLimit(
+                                listOf(newTrack) + currentList.filter { it.videoId != videoId },
+                                0
+                            )
+                            _tracks.value = merged.tracks
+                            _currentIndex.value = merged.currentIndex
                             fetchRadioQueue(videoId, newTrack)
                         }
 
@@ -701,9 +725,8 @@ class SkimViewModel(
                         val title = currentTrack?.title ?: state.mediaItem.metadata.title ?: ""
                         fetchLyrics(videoId, artist, title, duration)
 
-                        // SponsorBlock & Last.fm
+                        // SponsorBlock
                         resetLyricsOffset()
-                        updateLastFmNowPlaying(videoId)
                     }
                 }
         }
@@ -843,10 +866,12 @@ class SkimViewModel(
 
     fun setTracksAndPlay(tracks: List<Track>, initialIndex: Int = 0) {
         if (tracks.isEmpty()) return
-        _tracks.value = tracks
-        val safeIndex = initialIndex.coerceIn(0, tracks.size - 1)
+        val capped = enforceQueueLimit(tracks, initialIndex)
+        val safeTracks = capped.tracks
+        val safeIndex = capped.currentIndex
+        _tracks.value = safeTracks
         _currentIndex.value = safeIndex
-        val track = tracks[safeIndex]
+        val track = safeTracks[safeIndex]
 
         _currentPositionMs.value = 0L
         val durSec = track.durationSeconds ?: 0
@@ -858,7 +883,6 @@ class SkimViewModel(
         val artist = track.artists?.firstOrNull()?.name ?: ""
         fetchLyrics(track.videoId, artist, track.title, durSec)
         resetLyricsOffset()
-        updateLastFmNowPlaying(track.videoId)
 
         manualSwitchJob?.cancel()
         pairSyncJob?.cancel()
@@ -870,19 +894,19 @@ class SkimViewModel(
 
             mediaPlayerHandler.setQueueData(
                 QueueData.Data(
-                    listTracks = tracks,
+                    listTracks = safeTracks,
                     playlistType = PlaylistType.RADIO,
                     playlistId = "SKIM_FEED"
                 )
             )
 
             mediaPlayerHandler.player.volume = 1.0f
-            syncPlayerPair(track, tracks.getOrNull(safeIndex + 1))
+            syncPlayerPair(track, safeTracks.getOrNull(safeIndex + 1))
         }
 
         listOfNotNull(
-            tracks.getOrNull(safeIndex + 1),
-            tracks.getOrNull(safeIndex + 2)
+            safeTracks.getOrNull(safeIndex + 1),
+            safeTracks.getOrNull(safeIndex + 2)
         ).forEach { preloadTrack(it) }
     }
 
@@ -906,7 +930,6 @@ class SkimViewModel(
         val artist = track.artists?.firstOrNull()?.name ?: ""
         fetchLyrics(track.videoId, artist, track.title, durSec)
         resetLyricsOffset()
-        updateLastFmNowPlaying(track.videoId)
 
         val currentPlayingVideoId = mediaPlayerHandler.nowPlayingState.value.mediaItem.mediaId
         if (currentPlayingVideoId != track.videoId) {
@@ -1019,7 +1042,7 @@ class SkimViewModel(
                 playlistId = "SKIM_FEED"
             )
         )
-        _sponsorBlockToast.value = "🔄 Refreshing queue..."
+        _sponsorBlockToast.value = "Refreshing queue..."
         fetchRadioQueue(current.videoId, current)
     }
 
@@ -1027,40 +1050,69 @@ class SkimViewModel(
      * Inserts track immediately after current playing track ("Play Next")
      * and arms it directly as the incoming track in ExoPlayer for the next DJ transition.
      */
+    private fun syncQueueMetadata(tracks: List<Track>) {
+        mediaPlayerHandler.setQueueData(
+            QueueData.Data(
+                listTracks = tracks,
+                playlistType = PlaylistType.RADIO,
+                playlistId = "SKIM_FEED"
+            )
+        )
+    }
+
+    private fun replaceUpcomingPlayerItem(nextTrack: Track?) {
+        val player = mediaPlayerHandler.player
+        clearUpcomingIndices(player.mediaItemCount, player.currentMediaItemIndex) { idx ->
+            player.removeMediaItem(idx)
+        }
+        nextTrack?.let { mediaPlayerHandler.addMediaItemList(listOf(it.toGenericMediaItem())) }
+    }
+
     fun playNext(track: Track) {
         val currentList = _tracks.value.toMutableList()
         val currIdx = _currentIndex.value
         if (currIdx in currentList.indices) {
+            val activeId = currentList[currIdx].videoId
+            if (activeId == track.videoId) return
             currentList.removeIf { it.videoId == track.videoId }
-            val safeInsertIdx = (_currentIndex.value + 1).coerceAtMost(currentList.size)
+            val updatedCurrIdx = currentList.indexOfFirst { it.videoId == activeId }.coerceAtLeast(0)
+            val safeInsertIdx = (updatedCurrIdx + 1).coerceAtMost(currentList.size)
             currentList.add(safeInsertIdx, track)
-            _tracks.value = currentList
-
-            val player = mediaPlayerHandler.player
-            while (player.mediaItemCount > 1) {
-                player.removeMediaItem(player.mediaItemCount - 1)
+            val capped = enforceQueueLimit(currentList, updatedCurrIdx)
+            _tracks.value = capped.tracks
+            _currentIndex.value = capped.currentIndex
+            syncQueueMetadata(capped.tracks)
+            replaceUpcomingPlayerItem(capped.tracks.getOrNull(capped.currentIndex + 1))
+            if (capped.tracks.size - capped.currentIndex < 3 && !loadingMore) {
+                fetchRadioQueue(track.videoId, track)
             }
-            mediaPlayerHandler.addMediaItemList(listOf(track.toGenericMediaItem()))
-            _sponsorBlockToast.value = "▶️ Playing next: \"${track.title}\""
+            _sponsorBlockToast.value = "Playing next: \"${track.title}\""
         } else {
-            _tracks.value = listOf(track)
-            playTrackAt(0)
+            playTrackAndStartRadio(track)
+            _sponsorBlockToast.value = "Playing next: \"${track.title}\""
         }
     }
 
     /**
-     * Appends track to the end of the user's active queue ("Add to Queue").
+     * Appends track to the end of the user's active queue ("Add to Queue"),
+     * respecting the 30-song queue cap.
      */
     fun addToQueue(track: Track) {
-        val currentList = _tracks.value.toMutableList()
-        currentList.add(track)
-        _tracks.value = currentList
-        if (currentList.size == 1) {
+        val capped = appendTrackWithLimit(_tracks.value, _currentIndex.value, track)
+        _tracks.value = capped.tracks
+        _currentIndex.value = capped.currentIndex
+        syncQueueMetadata(capped.tracks)
+        if (capped.tracks.size == 1) {
             playTrackAt(0)
-        } else if (currentList.size == _currentIndex.value + 2) {
-            syncPlayerPair(currentList[_currentIndex.value], track)
+        } else if (capped.tracks.size == capped.currentIndex + 2) {
+            // Queue only the incoming item so the active track does not restart.
+            replaceUpcomingPlayerItem(track)
         }
-        _sponsorBlockToast.value = "➕ Added to queue: \"${track.title}\""
+        val active = capped.tracks.getOrNull(capped.currentIndex)
+        if (active != null && capped.tracks.size - capped.currentIndex < 3 && !loadingMore) {
+            fetchRadioQueue(active.videoId, active)
+        }
+        _sponsorBlockToast.value = "Added to queue: \"${track.title}\""
     }
 
     /**
@@ -1077,35 +1129,26 @@ class SkimViewModel(
         if (!_isTrueShuffle.value) {
             originalUnshuffledTracks = currentList
             val remaining = currentList.filterIndexed { idx, _ -> idx != currIdx }.shuffled()
-            val shuffledDeck = listOf(currentTrack) + remaining
-            _tracks.value = shuffledDeck
-            _currentIndex.value = 0
+            val capped = enforceQueueLimit(listOf(currentTrack) + remaining, 0)
+            _tracks.value = capped.tracks
+            _currentIndex.value = capped.currentIndex
             _isTrueShuffle.value = true
-
-            shuffledDeck.getOrNull(1)?.let { nextSong ->
-                val player = mediaPlayerHandler.player
-                while (player.mediaItemCount > 1) {
-                    player.removeMediaItem(player.mediaItemCount - 1)
-                }
-                mediaPlayerHandler.addMediaItemList(listOf(nextSong.toGenericMediaItem()))
-            }
-            _sponsorBlockToast.value = "🔀 True Shuffle ON (1/${shuffledDeck.size} in cycle)"
+            syncQueueMetadata(capped.tracks)
+            replaceUpcomingPlayerItem(capped.tracks.getOrNull(capped.currentIndex + 1))
+            _sponsorBlockToast.value = "Shuffle on"
         } else {
-            if (originalUnshuffledTracks.isNotEmpty()) {
-                val foundIdx = originalUnshuffledTracks.indexOfFirst { it.videoId == currentTrack.videoId }
-                _tracks.value = originalUnshuffledTracks
-                _currentIndex.value = if (foundIdx >= 0) foundIdx else 0
-                val nextOriginal = originalUnshuffledTracks.getOrNull(_currentIndex.value + 1)
-                if (nextOriginal != null) {
-                    val player = mediaPlayerHandler.player
-                    while (player.mediaItemCount > 1) {
-                        player.removeMediaItem(player.mediaItemCount - 1)
-                    }
-                    mediaPlayerHandler.addMediaItemList(listOf(nextOriginal.toGenericMediaItem()))
-                }
+            val restored = if (originalUnshuffledTracks.isNotEmpty()) {
+                restoreUnshuffledQueue(originalUnshuffledTracks, currentList, currentTrack)
+            } else {
+                CappedQueue(currentList, currIdx)
             }
+            _tracks.value = restored.tracks
+            _currentIndex.value = restored.currentIndex
+            syncQueueMetadata(restored.tracks)
+            replaceUpcomingPlayerItem(restored.tracks.getOrNull(restored.currentIndex + 1))
+            originalUnshuffledTracks = emptyList()
             _isTrueShuffle.value = false
-            _sponsorBlockToast.value = "➡️ Shuffle OFF (Original Order)"
+            _sponsorBlockToast.value = "Shuffle off"
         }
     }
 
@@ -1114,7 +1157,7 @@ class SkimViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             dataStoreManager.blacklistTrack(current.videoId)
             withContext(Dispatchers.Main) {
-                _sponsorBlockToast.value = "🚫 \"${current.title}\" blacklisted"
+                _sponsorBlockToast.value = "Hidden: \"${current.title}\""
                 val updated = _tracks.value.filter { it.videoId != current.videoId }
                 _tracks.value = updated
                 if (updated.isNotEmpty()) {
@@ -1131,7 +1174,7 @@ class SkimViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             dataStoreManager.blacklistArtist(trimmed)
             withContext(Dispatchers.Main) {
-                _sponsorBlockToast.value = "🚫 Artist \"$trimmed\" blocked"
+                _sponsorBlockToast.value = "Blocked artist: \"$trimmed\""
                 val updated = _tracks.value.filter { track ->
                     track.artists?.none { it.name?.equals(trimmed, ignoreCase = true) == true } != false
                 }
@@ -1229,25 +1272,21 @@ class SkimViewModel(
     private fun fetchRadioQueue(videoId: String, initialTrack: Track) {
         radioJob?.cancel()
         loadingMore = true
-        radioJob = viewModelScope.launch(Dispatchers.IO) {
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val currentList = _tracks.value
                 val excludeIds = currentList.map { it.videoId }.toSet() + videoId
                 val newTracks = fetchDiverseSimilarTracks(videoId, excludeIds)
                 if (newTracks.isNotEmpty()) {
-                    val updatedList = currentList + newTracks
-                    _tracks.value = updatedList
                     withContext(Dispatchers.Main) {
-                        mediaPlayerHandler.setQueueData(
-                            QueueData.Data(
-                                listTracks = updatedList,
-                                playlistType = PlaylistType.RADIO,
-                                playlistId = "SKIM_FEED"
-                            )
-                        )
+                        val capped = enforceQueueLimit(_tracks.value + newTracks, _currentIndex.value)
+                        _tracks.value = capped.tracks
+                        _currentIndex.value = capped.currentIndex
+                        syncQueueMetadata(capped.tracks)
                         // Arm only the immediate next track if player doesn't have one queued yet
                         val player = mediaPlayerHandler.player
-                        val nextImmediate = updatedList.getOrNull(_currentIndex.value + 1)
+                        val nextImmediate = capped.tracks.getOrNull(capped.currentIndex + 1)
                         if (nextImmediate != null && player.currentMediaItemIndex >= player.mediaItemCount - 1) {
                             mediaPlayerHandler.addMediaItemList(listOf(nextImmediate.toGenericMediaItem()))
                         }
@@ -1257,9 +1296,12 @@ class SkimViewModel(
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
-                loadingMore = false
+                if (radioJob === currentJob) {
+                    loadingMore = false
+                }
             }
         }
+        radioJob = currentJob
     }
 
     fun onPageSettled(index: Int) {
@@ -1268,7 +1310,7 @@ class SkimViewModel(
 
     fun reloadTrack(track: Track) {
         viewModelScope.launch(Dispatchers.Main) {
-            _sponsorBlockToast.value = "🔄 Reloading \"${track.title.take(20)}\"..."
+            _sponsorBlockToast.value = "Reloading \"${track.title.take(20)}\"..."
             _currentPositionMs.value = 0L
 
             withContext(Dispatchers.IO) {
@@ -1367,7 +1409,9 @@ class SkimViewModel(
     fun loadMoodTracks(mood: String) {
         _activeMood.value = mood
         _isMoodLoading.value = true
-        viewModelScope.launch(Dispatchers.IO) {
+        moodJob?.cancel()
+        lateinit var currentJob: Job
+        currentJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val cleanMood = mood.replace(Regex("""[^a-zA-Z0-9\s]"""), "").trim()
                 val moodKey = cleanMood.lowercase()
@@ -1417,9 +1461,12 @@ class SkimViewModel(
             } catch (e: Exception) {
                 e.printStackTrace()
             } finally {
-                _isMoodLoading.value = false
+                if (moodJob === currentJob) {
+                    _isMoodLoading.value = false
+                }
             }
         }
+        moodJob = currentJob
     }
 
     fun togglePlayPause() {
@@ -1451,13 +1498,13 @@ class SkimViewModel(
         if (minutes > 0) {
             mediaPlayerHandler.sleepStart(minutes)
             _sponsorBlockToast.value = if (minutes == Int.MAX_VALUE) {
-                "⏰ Sleep timer set for end of current song"
+                "Sleep timer set for end of song"
             } else {
-                "⏰ Sleep timer set for $minutes minutes"
+                "Sleep timer set for $minutes min"
             }
         } else {
             mediaPlayerHandler.sleepStop()
-            _sponsorBlockToast.value = "⏰ Sleep timer turned off"
+            _sponsorBlockToast.value = "Sleep timer turned off"
         }
     }
 
@@ -1489,7 +1536,7 @@ class SkimViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val videoId = track.videoId
             val isDownloaded = _downloadedVideoIds.value.contains(videoId)
-            if (isDownloaded) {
+            if (isDownloaded || _downloadingVideoIds.value.contains(videoId)) {
                 downloadHandler.removeDownload(videoId)
                 songRepository.updateDownloadState(videoId, DownloadState.STATE_NOT_DOWNLOADED)
             } else {
@@ -1500,23 +1547,6 @@ class SkimViewModel(
             }
         }
     }
-
-    private fun Content.toTrack(): Track = Track(
-        album = this.album,
-        artists = this.artists,
-        duration = null,
-        durationSeconds = this.durationSeconds,
-        isAvailable = true,
-        isExplicit = this.isExplicit ?: false,
-        likeStatus = null,
-        thumbnails = this.thumbnails,
-        title = this.title,
-        videoId = this.videoId ?: "",
-        videoType = this.videoType,
-        category = null,
-        feedbackTokens = null,
-        resultType = null
-    )
 
     private fun com.maxrave.domain.data.model.mood.moodmoments.Content.toTrack(): Track = Track(
         album = null,
@@ -1568,7 +1598,7 @@ class SkimViewModel(
         }
         mediaPlayerHandler.showToast = { type ->
             if (type is ToastType.SponsorBlockSkip) {
-                _sponsorBlockToast.value = "⚡ Skipped ${type.category}"
+                _sponsorBlockToast.value = "Skipped ${type.category}"
             }
         }
     }
@@ -1590,63 +1620,6 @@ class SkimViewModel(
             val newVal = !_sponsorBlockEnabled.value
             _sponsorBlockEnabled.value = newVal
             dataStoreManager.setSponsorBlockEnabled(newVal)
-        }
-    }
-
-    private fun updateLastFmNowPlaying(videoId: String) {
-        lastScrobbledVideoId = null
-        trackStartEpochSeconds = System.currentTimeMillis() / 1000
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val sessionKey = dataStoreManager.lastfmSessionKey.firstOrNull() ?: ""
-                val scrobbleEnabled = dataStoreManager.lastfmScrobbleEnabled.firstOrNull() == DataStoreManager.TRUE
-                if (sessionKey.isNotBlank() && scrobbleEnabled) {
-                    val track = _tracks.value.find { it.videoId == videoId }
-                    if (track != null) {
-                        org.simpmusic.lastfm.updateNowPlaying(
-                            sessionKey = sessionKey,
-                            track = org.simpmusic.lastfm.LastfmTrack(
-                                artist = track.artists?.firstOrNull()?.name ?: "",
-                                track = track.title,
-                                durationSeconds = track.durationSeconds
-                            )
-                        )
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    private fun checkLastFmScrobble(positionMs: Long, totalMs: Long) {
-        val currentVideoId = nowPlaying.value.track?.videoId ?: nowPlaying.value.mediaItem.mediaId
-        if (currentVideoId.isBlank() || currentVideoId == lastScrobbledVideoId) return
-        val thresholdMs = minOf(totalMs / 2, 240_000L).coerceAtLeast(30_000L)
-        if (positionMs >= thresholdMs) {
-            lastScrobbledVideoId = currentVideoId
-            viewModelScope.launch(Dispatchers.IO) {
-                try {
-                    val sessionKey = dataStoreManager.lastfmSessionKey.firstOrNull() ?: ""
-                    val scrobbleEnabled = dataStoreManager.lastfmScrobbleEnabled.firstOrNull() == DataStoreManager.TRUE
-                    if (sessionKey.isNotBlank() && scrobbleEnabled) {
-                        val track = _tracks.value.find { it.videoId == currentVideoId }
-                        if (track != null) {
-                            org.simpmusic.lastfm.scrobble(
-                                sessionKey = sessionKey,
-                                track = org.simpmusic.lastfm.LastfmTrack(
-                                    artist = track.artists?.firstOrNull()?.name ?: "",
-                                    track = track.title,
-                                    durationSeconds = track.durationSeconds
-                                ),
-                                startedAtEpochSeconds = trackStartEpochSeconds
-                            )
-                        }
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }
         }
     }
 }
