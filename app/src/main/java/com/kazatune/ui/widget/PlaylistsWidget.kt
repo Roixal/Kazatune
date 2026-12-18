@@ -45,7 +45,7 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -53,13 +53,16 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.kazatune.MainActivity
 import com.kazatune.R
-import com.maxrave.domain.data.entities.LocalPlaylistEntity
 import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
-import com.maxrave.domain.repository.LocalPlaylistRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -76,37 +79,48 @@ class PlaylistsWidget : GlanceAppWidget(), KoinComponent {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     private val mediaPlayerHandler by inject<MediaPlayerHandler>()
-    private val localPlaylistRepository by inject<LocalPlaylistRepository>()
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var observerJob: Job? = null
+
+    private fun ensureObserving(context: Context) {
+        if (observerJob?.isActive == true) return
+        val appContext = context.applicationContext
+        observerJob = scope.launch {
+            launch {
+                mediaPlayerHandler.controlState
+                    .map { it.isPlaying }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collectLatest { updateWidget(appContext) }
+            }
+            launch {
+                mediaPlayerHandler.nowPlayingState
+                    .map { Triple(it.mediaItem.mediaId, it.mediaItem.metadata.title, it.mediaItem.metadata.artworkUri) }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collectLatest { updateWidget(appContext) }
+            }
+        }
+    }
 
     @SuppressLint("RestrictedApi")
     override suspend fun provideGlance(
         context: Context,
         id: GlanceId,
     ) {
-        scope.launch {
-            launch { mediaPlayerHandler.controlState.collectLatest { updateWidget(context) } }
-            launch { mediaPlayerHandler.nowPlayingState.collectLatest { updateWidget(context) } }
-        }
+        ensureObserving(context)
 
         provideContent {
             GlanceTheme {
                 val controlState by mediaPlayerHandler.controlState.collectAsState()
                 val nowPlaying by mediaPlayerHandler.nowPlayingState.collectAsState()
 
-                var playlists by remember { mutableStateOf<List<LocalPlaylistEntity>>(emptyList()) }
                 var artwork by remember { mutableStateOf<Bitmap?>(null) }
 
                 val title = nowPlaying.mediaItem.metadata.title ?: nowPlaying.track?.title ?: "Skim Music"
                 val artist = nowPlaying.mediaItem.metadata.artist ?: nowPlaying.track?.artists?.firstOrNull()?.name ?: "Ready to Play"
                 val thumbUrl = nowPlaying.mediaItem.metadata.artworkUri
                     ?: nowPlaying.track?.thumbnails?.lastOrNull()?.url
-
-                LaunchedEffect(Unit) {
-                    localPlaylistRepository.getAllLocalPlaylists().collectLatest { list ->
-                        playlists = list.take(3)
-                    }
-                }
 
                 LaunchedEffect(thumbUrl) {
                     if (!thumbUrl.isNullOrBlank()) {
@@ -115,7 +129,7 @@ class PlaylistsWidget : GlanceAppWidget(), KoinComponent {
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .allowHardware(false)
                             .build()
-                        val loaded = (ImageLoader(context).execute(request) as? SuccessResult)?.image?.toBitmap()
+                        val loaded = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
                         artwork = loaded
                     }
                 }
@@ -186,7 +200,7 @@ class PlaylistsWidget : GlanceAppWidget(), KoinComponent {
                                     .size(28.dp)
                                     .padding(2.dp)
                                     .clickable {
-                                        CoroutineScope(Dispatchers.Main).launch {
+                                        scope.launch {
                                             mediaPlayerHandler.onPlayerEvent(PlayerEvent.Previous)
                                         }
                                     }
@@ -203,7 +217,7 @@ class PlaylistsWidget : GlanceAppWidget(), KoinComponent {
                                 modifier = GlanceModifier
                                     .size(32.dp)
                                     .clickable {
-                                        CoroutineScope(Dispatchers.Main).launch {
+                                        scope.launch {
                                             mediaPlayerHandler.onPlayerEvent(PlayerEvent.PlayPause)
                                         }
                                     }
@@ -217,7 +231,7 @@ class PlaylistsWidget : GlanceAppWidget(), KoinComponent {
                                     .size(28.dp)
                                     .padding(2.dp)
                                     .clickable {
-                                        CoroutineScope(Dispatchers.Main).launch {
+                                        scope.launch {
                                             mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next)
                                         }
                                     }

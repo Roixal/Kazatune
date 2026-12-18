@@ -45,9 +45,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kazatune.ui.theme.AppCardBackground
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
+import com.kazatune.ui.theme.RessoSecondaryAccent
 import com.kazatune.viewmodel.EQUALIZER_BANDS_HZ
 import com.kazatune.viewmodel.EQUALIZER_PRESETS
 import kotlin.math.roundToInt
@@ -116,7 +119,7 @@ fun EqualizerBottomSheet(
                             text = if (enabled) "Active • Robert Bristow-Johnson Filters" else "Bypassed (Bit-perfect Flat)",
                             fontFamily = DinProFamily,
                             fontSize = 12.sp,
-                            color = if (enabled) Color(0xFF00E5FF) else Color(0x66FFFFFF)
+                            color = if (enabled) RessoAccent else Color(0x66FFFFFF)
                         )
                     }
                 }
@@ -169,7 +172,7 @@ fun EqualizerBottomSheet(
                             val isSelected = activePreset.equals(preset, ignoreCase = true)
                             Surface(
                                 shape = RoundedCornerShape(20.dp),
-                                color = if (isSelected) RessoAccent else Color(0xFF1E1D24),
+                                color = if (isSelected) RessoAccent else AppChipSurface,
                                 border = if (isSelected) null else BorderStroke(1.dp, Color(0x22FFFFFF)),
                                 modifier = Modifier.clickable {
                                     if (preset != "Custom") onSelectPreset(preset)
@@ -180,7 +183,7 @@ fun EqualizerBottomSheet(
                                     fontFamily = DinProFamily,
                                     fontSize = 12.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) Color.White else Color(0xCCFFFFFF),
+                                    color = if (isSelected) RessoOnAccent else Color(0xCCFFFFFF),
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                                 )
                             }
@@ -192,7 +195,7 @@ fun EqualizerBottomSheet(
                     // Bass Boost Slider
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1B1A22),
+                        color = AppCardBackground,
                         border = BorderStroke(1.dp, Color(0x1AFFFFFF)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -215,7 +218,7 @@ fun EqualizerBottomSheet(
                                     fontFamily = DinProFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (boostPct > 0) Color(0xFF00E5FF) else Color(0x66FFFFFF)
+                                    color = if (boostPct > 0) RessoAccent else Color(0x66FFFFFF)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -224,8 +227,8 @@ fun EqualizerBottomSheet(
                                 onValueChange = onBassBoostChange,
                                 valueRange = 0f..1f,
                                 colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFF00E5FF),
-                                    activeTrackColor = Color(0xFF00E5FF),
+                                    thumbColor = RessoAccent,
+                                    activeTrackColor = RessoAccent,
                                     inactiveTrackColor = Color(0x22FFFFFF)
                                 )
                             )
@@ -271,7 +274,7 @@ fun EqualizerBottomSheet(
                     // Sliders container (Horizontal scroll for 10 bands)
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF1B1A22),
+                        color = AppCardBackground,
                         border = BorderStroke(1.dp, Color(0x1AFFFFFF)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -298,7 +301,7 @@ fun EqualizerBottomSheet(
                                         fontWeight = FontWeight.Bold,
                                         color = when {
                                             gain > 0.5f -> RessoAccent
-                                            gain < -0.5f -> Color(0xFF00E5FF)
+                                            gain < -0.5f -> RessoSecondaryAccent
                                             else -> Color(0x88FFFFFF)
                                         }
                                     )

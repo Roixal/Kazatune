@@ -7,8 +7,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import com.kazatune.ui.component.AddToPlaylistBottomSheet
+import com.kazatune.ui.component.AppleMusicScrubber
 import com.kazatune.ui.component.CreatePlaylistDialog
+import com.kazatune.ui.component.SkimWaveIndicator
+import com.kazatune.ui.component.SkimWaveLoader
 import com.kazatune.ui.component.SleepTimerBottomSheet
+import androidx.compose.animation.Crossfade
 import com.maxrave.domain.mediaservice.handler.RepeatState
 import android.content.Intent
 import android.content.res.Configuration
@@ -33,6 +37,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +53,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +63,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,7 +72,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AvTimer
 import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -92,8 +98,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import com.kazatune.ui.theme.LiquidGlassCard
 import com.kazatune.ui.theme.LiquidGlassColors
@@ -108,17 +112,21 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -139,14 +147,14 @@ import coil3.request.crossfade
 import com.kazatune.ui.comments.CommentBottomSheet
 import com.kazatune.ui.component.DynamicFluidMesh
 import com.kazatune.ui.component.EqualizerBottomSheet
-import com.kazatune.ui.explore.ExploreView
 import com.kazatune.ui.player.AestheticLyricsScreen
+import com.kazatune.ui.player.AppleMusicPlayerView
 import com.kazatune.ui.player.PaintMixArtworkTransition
 import com.kazatune.ui.player.SyncedLyricsOverlay
 import com.kazatune.ui.player.VinylDisc
+import com.kazatune.ui.theme.AppBackground
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
-import com.kazatune.ui.theme.RessoOnAccent
 import com.kazatune.viewmodel.CommentViewModel
 import com.kazatune.viewmodel.SettingsViewModel
 import com.kazatune.viewmodel.SkimTab
@@ -183,7 +191,7 @@ fun SkimScreen(
     val likedVideoIds by skimViewModel.likedVideoIds.collectAsStateWithLifecycle()
     val downloadedVideoIds by skimViewModel.downloadedVideoIds.collectAsStateWithLifecycle()
     val downloadingVideoIds by skimViewModel.downloadingVideoIds.collectAsStateWithLifecycle()
-    val activeMood by skimViewModel.activeMood.collectAsStateWithLifecycle()
+    val showDiscRefreshTip by skimViewModel.showDiscRefreshTip.collectAsStateWithLifecycle()
     val sponsorBlockToast by skimViewModel.sponsorBlockToast.collectAsStateWithLifecycle()
     val lyricsOffsetMs by skimViewModel.lyricsOffsetMs.collectAsStateWithLifecycle()
     val isRefreshing by skimViewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -204,17 +212,6 @@ fun SkimScreen(
     val isTrueShuffle by skimViewModel.isTrueShuffle.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
-    val infiniteTransition = rememberInfiniteTransition(label = "RefreshRotation")
-    val refreshRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "RefreshSpin"
-    )
-
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -229,6 +226,13 @@ fun SkimScreen(
 
     LaunchedEffect(isFullscreenLyrics) {
         onFullscreenLyricsChange(isFullscreenLyrics)
+    }
+
+    LaunchedEffect(showDiscRefreshTip) {
+        if (showDiscRefreshTip) {
+            delay(3000)
+            skimViewModel.dismissDiscRefreshTip()
+        }
     }
 
     BackHandler(enabled = isFullscreenLyrics) {
@@ -263,94 +267,131 @@ fun SkimScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Landscape / Tablet Split Player vs Standard Feed vs Explore vs Moods
-        if (isLandscape && currentTrack != null) {
-            SkimLandscapePlayer(
-                track = currentTrack,
-                isPlaying = isPlaying,
-                currentPositionMs = currentPositionMs,
-                totalDurationMs = totalDurationMs,
-                lyrics = lyrics,
-                isLiked = likedVideoIds.contains(currentTrack.videoId),
-                lyricsOffsetMs = lyricsOffsetMs,
-                onTogglePlayPause = { triggerPlayPause() },
-                onPrevious = { skimViewModel.skipToPrevious() },
-                onNext = { skimViewModel.skipToNext() },
-                onToggleLike = { skimViewModel.toggleLike(currentTrack) },
-                onAdjustLyricsOffset = { delta -> skimViewModel.adjustLyricsOffset(delta) },
-                onResetLyricsOffset = { skimViewModel.resetLyricsOffset() },
-                onSeek = { pos -> skimViewModel.seekTo(pos) },
-                onReload = { skimViewModel.reloadTrack(currentTrack) }
-            )
-        } else if (skimTab == SkimTab.EXPLORE) {
-            ExploreView(
-                skimViewModel = skimViewModel,
-                onPlayTrack = { track ->
-                    skimViewModel.playTrackAndStartRadio(track)
-                    skimViewModel.selectSkimTab(SkimTab.FOR_YOU)
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(top = 56.dp)
-            )
-        } else if (skimTab == SkimTab.MOODS) {
-            MoodsView(
-                skimViewModel = skimViewModel,
-                onPlayTrack = { track ->
-                    skimViewModel.playTrackAndStartRadio(track)
-                    skimViewModel.selectSkimTab(SkimTab.FOR_YOU)
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(top = 56.dp)
-            )
-        } else {
-            // For You: Vertical Pager Feed
-            if (tracks.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = RessoAccent,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = "Loading Skim Music...",
-                            fontFamily = DinProFamily,
-                            fontSize = 16.sp,
-                            color = Color.White
+        // Landscape / Tablet Split Player vs Apple Music Player Skin vs Discover Swipe Feed
+        val displayMode = when {
+            isLandscape && currentTrack != null -> 0
+            skimTab == SkimTab.PLAYER && currentTrack != null -> 1
+            else -> 2
+        }
+        AnimatedContent(
+            targetState = displayMode,
+            transitionSpec = {
+                (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.97f, animationSpec = tween(220))) togetherWith
+                    fadeOut(tween(150))
+            },
+            label = "SkimDisplayMode"
+        ) { mode ->
+            when (mode) {
+                0 -> {
+                    val activeTrack = currentTrack ?: tracks.firstOrNull()
+                    if (activeTrack != null) {
+                        SkimLandscapePlayer(
+                            track = activeTrack,
+                            isPlaying = isPlaying,
+                            currentPositionMs = currentPositionMs,
+                            totalDurationMs = totalDurationMs,
+                            lyrics = lyrics,
+                            isLiked = likedVideoIds.contains(activeTrack.videoId),
+                            lyricsOffsetMs = lyricsOffsetMs,
+                            onTogglePlayPause = { triggerPlayPause() },
+                            onPrevious = { skimViewModel.skipToPrevious() },
+                            onNext = { skimViewModel.skipToNext() },
+                            onToggleLike = { skimViewModel.toggleLike(activeTrack) },
+                            onAdjustLyricsOffset = { delta -> skimViewModel.adjustLyricsOffset(delta) },
+                            onResetLyricsOffset = { skimViewModel.resetLyricsOffset() },
+                            onSeek = { pos -> skimViewModel.seekTo(pos) },
+                            onReload = { skimViewModel.reloadTrack(activeTrack) }
                         )
                     }
                 }
-            } else {
+                1 -> {
+                    val activeTrack = currentTrack ?: tracks.firstOrNull()
+                    if (activeTrack != null) {
+                        val outgoingArtworkForTransition = if (
+                            djTransitionState.isTransitioning &&
+                            djTransitionState.djMode &&
+                            activeTrack.videoId == djTransitionState.incomingMediaId
+                        ) {
+                            tracks.firstOrNull { it.videoId == djTransitionState.outgoingMediaId }
+                                ?.thumbnails?.lastOrNull()?.url
+                        } else null
+                        AppleMusicPlayerView(
+                            track = activeTrack,
+                            isPlaying = isPlaying,
+                            isLiked = likedVideoIds.contains(activeTrack.videoId),
+                            currentPositionMs = currentPositionMs,
+                            totalDurationMs = totalDurationMs,
+                            onTogglePlayPause = { triggerPlayPause() },
+                            onPrevious = { skimViewModel.skipToPrevious() },
+                            onNext = { skimViewModel.skipToNext() },
+                            onSeek = { pos -> skimViewModel.seekTo(pos) },
+                            onToggleLike = { skimViewModel.toggleLike(activeTrack) },
+                            onMoreClick = { showMoreMenuSheet = true },
+                            onToggleLyrics = { isFullscreenLyrics = !isFullscreenLyrics },
+                            onHookClick = { skimViewModel.jumpToHook(activeTrack) },
+                            onQueueClick = { showQueueSheet = true },
+                            onReload = { skimViewModel.reloadTrack(activeTrack) },
+                            djTransitionProgress = if (outgoingArtworkForTransition != null) djTransitionState.progress else null,
+                            outgoingArtworkUrl = outgoingArtworkForTransition
+                        )
+                    }
+                }
+                else -> {
+                    // Discover: Vertical Pager Feed with smooth transition out of launch wave loader
+                    Crossfade(
+                        targetState = tracks.isEmpty(),
+                        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                        label = "FeedLoadCrossfade"
+                    ) { isEmpty ->
+                        if (isEmpty) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                SkimWaveLoader(label = "Tuning your mix")
+                            }
+                        } else {
                 val pagerState = rememberPagerState(
                     initialPage = currentIndex.coerceIn(0, maxOf(0, tracks.size - 1)),
                     pageCount = { tracks.size }
                 )
 
                 // Instantly sync pager to currently playing track whenever entering SkimScreen
+                val latestTracks by rememberUpdatedState(tracks)
+                val latestIndex by rememberUpdatedState(currentIndex)
+                val currentTrackId = currentTrack?.videoId
+                var lastSyncedTrackId by remember { mutableStateOf(currentTrackId) }
+                var isProgrammaticScroll by remember { mutableStateOf(false) }
+
                 LaunchedEffect(Unit) {
                     val activeIndex = skimViewModel.currentIndex.value
                     if (activeIndex in tracks.indices && pagerState.currentPage != activeIndex) {
-                        pagerState.scrollToPage(activeIndex)
+                        isProgrammaticScroll = true
+                        try {
+                            pagerState.scrollToPage(activeIndex)
+                        } finally {
+                            isProgrammaticScroll = false
+                        }
                     }
                 }
 
-                // Sync pager to currentIndex changes (e.g., skip next/prev, queue tap)
-                LaunchedEffect(currentIndex) {
+                // Sync pager to currentIndex changes (snap cleanly when queue trim shifts index)
+                LaunchedEffect(currentIndex, currentTrackId) {
                     if (currentIndex in tracks.indices && pagerState.currentPage != currentIndex) {
-                        if (kotlin.math.abs(pagerState.currentPage - currentIndex) <= 1) {
-                            pagerState.animateScrollToPage(currentIndex)
-                        } else {
-                            pagerState.scrollToPage(currentIndex)
+                        isProgrammaticScroll = true
+                        try {
+                            val onlyIndexShifted = currentTrackId != null && currentTrackId == lastSyncedTrackId
+                            if (onlyIndexShifted || kotlin.math.abs(pagerState.currentPage - currentIndex) > 1) {
+                                pagerState.scrollToPage(currentIndex)
+                            } else {
+                                pagerState.animateScrollToPage(currentIndex)
+                            }
+                        } finally {
+                            isProgrammaticScroll = false
                         }
                     }
+                    lastSyncedTrackId = currentTrackId
                 }
 
                 // Smooth Settled Swipe: starts playback only when user completes swipe gesture
@@ -358,7 +399,10 @@ fun SkimScreen(
                     snapshotFlow { pagerState.settledPage }
                         .distinctUntilChanged()
                         .collect { settled ->
-                            if (settled in tracks.indices && settled != currentIndex) {
+                            if (!isProgrammaticScroll &&
+                                settled in latestTracks.indices &&
+                                settled != latestIndex
+                            ) {
                                 skimViewModel.onPageSettled(settled)
                             }
                         }
@@ -370,6 +414,9 @@ fun SkimScreen(
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
                     val track = tracks[page]
+                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                        .coerceIn(-1f, 1f)
+                    val absOffset = kotlin.math.abs(pageOffset)
                     val outgoingArtworkForTransition = if (
                         djTransitionState.isTransitioning &&
                         djTransitionState.djMode &&
@@ -378,7 +425,17 @@ fun SkimScreen(
                         tracks.firstOrNull { it.videoId == djTransitionState.outgoingMediaId }
                             ?.thumbnails?.lastOrNull()?.url
                     } else null
-                    SkimPageCard(
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val s = 1f - 0.045f * absOffset
+                                scaleX = s
+                                scaleY = s
+                                alpha = 1f - 0.16f * absOffset
+                            }
+                    ) {
+                        SkimPageCard(
                         track = track,
                         isPlaying = isPlaying && page == pagerState.currentPage,
                         currentPositionMs = currentPositionMs,
@@ -389,6 +446,7 @@ fun SkimScreen(
                         isDownloaded = downloadedVideoIds.contains(track.videoId),
                         isDownloading = downloadingVideoIds.contains(track.videoId),
                         isFullscreenLyrics = isFullscreenLyrics,
+                        showDiscRefreshTip = showDiscRefreshTip && page == pagerState.currentPage,
                         djTransitionProgress = if (outgoingArtworkForTransition != null) djTransitionState.progress else null,
                         outgoingArtworkUrl = outgoingArtworkForTransition,
                         onToggleLyricsFullscreen = { isFullscreenLyrics = !isFullscreenLyrics },
@@ -404,8 +462,15 @@ fun SkimScreen(
                         repeatState = repeatState,
                         onToggleRepeat = { skimViewModel.toggleRepeat() },
                         onSeek = { positionMs -> skimViewModel.seekTo(positionMs) },
-                        onReload = { skimViewModel.reloadTrack(track) }
+                        onReload = {
+                            skimViewModel.dismissDiscRefreshTip()
+                            skimViewModel.reloadTrack(track)
+                        }
                     )
+                    }
+                }
+                        }
+                    }
                 }
             }
         }
@@ -429,22 +494,22 @@ fun SkimScreen(
         ) {
             LiquidGlassPill(
                 onClick = { skimViewModel.dismissSponsorBlockToast() },
-                backgroundColor = Color(0x70181726),
-                borderBrush = LiquidGlassColors.GlassAccentBorderBrush
+                backgroundColor = LiquidGlassColors.GlassSurfaceDark,
+                borderBrush = LiquidGlassColors.GlassBorderBrush
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Bolt,
-                        contentDescription = null,
-                        tint = Color(0xFFFFD600),
-                        modifier = Modifier.size(18.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(RessoAccent)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = sponsorBlockToast ?: "",
                         fontFamily = DinProFamily,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.Medium,
                         color = Color.White
                     )
                 }
@@ -474,87 +539,30 @@ fun SkimScreen(
             }
         }
 
-        // Centered Aesthetic Feed Refresh Animation
+        // Centered Minimal Feed Refresh Indicator
         AnimatedVisibility(
             visible = isRefreshing,
-            enter = scaleIn(initialScale = 0.82f, animationSpec = tween(250, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
-            exit = scaleOut(targetScale = 0.88f, animationSpec = tween(260, easing = FastOutSlowInEasing)) + fadeOut(tween(240)),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
             modifier = Modifier.align(Alignment.Center)
         ) {
-            val pulseScale by infiniteTransition.animateFloat(
-                initialValue = 0.88f,
-                targetValue = 1.14f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(650, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "RefreshPulse"
-            )
             LiquidGlassCard(
-                shape = RoundedCornerShape(26.dp),
-                backgroundColor = Color(0xD612111C),
+                shape = RoundedCornerShape(20.dp),
+                backgroundColor = LiquidGlassColors.GlassSurfaceDark,
                 borderBrush = LiquidGlassColors.GlassBorderBrush
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 28.dp, vertical = 22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier.size(64.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Rotating gradient ring
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { rotationZ = refreshRotation }
-                                .border(
-                                    width = 3.dp,
-                                    brush = Brush.sweepGradient(
-                                        colors = listOf(
-                                            RessoAccent,
-                                            Color(0xFF00E5FF),
-                                            Color(0xFF9D4EDD),
-                                            Color.Transparent,
-                                            RessoAccent
-                                        )
-                                    ),
-                                    shape = CircleShape
-                                )
-                        )
-                        // Pulsing inner orb + music icon
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .scale(pulseScale)
-                                .clip(CircleShape)
-                                .background(RessoAccent.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.GraphicEq,
-                                contentDescription = "Refreshing",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
+                    SkimWaveIndicator(modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Refreshing Feed",
+                        text = "Refreshing feed",
                         fontFamily = DinProFamily,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
                         color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Finding fresh tracks...",
-                        fontFamily = DinProFamily,
-                        fontSize = 12.sp,
-                        color = Color(0x99FFFFFF)
                     )
                 }
             }
@@ -575,84 +583,78 @@ fun SkimScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Left: "Skim" title (tap to refresh)
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { skimViewModel.refreshFeed() }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "Skim",
-                            fontFamily = DinProFamily,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
+                    // Left: Clean "Skim" wordmark
+                    Text(
+                        text = "Skim",
+                        fontFamily = DinProFamily,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
 
-                    // Center: "For You" | "Explore" | "Moods" Tab Toggle
+                    // Center: "Discover" | "Player" Skin Toggle
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0x33000000))
+                            .background(Color(0x38000000))
+                            .border(0.75.dp, Color(0x1EFFFFFF), RoundedCornerShape(20.dp))
                             .padding(horizontal = 4.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // "For You"
-                        val forYouSelected = skimTab == SkimTab.FOR_YOU
+                        val discoverSelected = skimTab == SkimTab.FOR_YOU
+                        val discoverBg by animateColorAsState(
+                            targetValue = if (discoverSelected) Color(0x3DFFFFFF) else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "DiscoverTabBg"
+                        )
+                        val discoverTextColor by animateColorAsState(
+                            targetValue = if (discoverSelected) Color.White else Color(0x88FFFFFF),
+                            animationSpec = tween(180),
+                            label = "DiscoverTabText"
+                        )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (forYouSelected) Color(0x44FFFFFF) else Color.Transparent)
+                                .background(discoverBg)
                                 .clickable { skimViewModel.selectSkimTab(SkimTab.FOR_YOU) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .padding(horizontal = 13.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "For You",
+                                text = "Discover",
                                 fontFamily = DinProFamily,
                                 fontSize = 13.sp,
-                                fontWeight = if (forYouSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (forYouSelected) Color.White else Color(0x88FFFFFF)
+                                fontWeight = if (discoverSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = discoverTextColor
                             )
                         }
 
-                        // "Explore"
-                        val exploreSelected = skimTab == SkimTab.EXPLORE
+                        val playerSelected = skimTab == SkimTab.PLAYER
+                        val playerBg by animateColorAsState(
+                            targetValue = if (playerSelected) Color(0x3DFFFFFF) else Color.Transparent,
+                            animationSpec = tween(180),
+                            label = "PlayerTabBg"
+                        )
+                        val playerTextColor by animateColorAsState(
+                            targetValue = if (playerSelected) Color.White else Color(0x88FFFFFF),
+                            animationSpec = tween(180),
+                            label = "PlayerTabText"
+                        )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (exploreSelected) Color(0x44FFFFFF) else Color.Transparent)
-                                .clickable { skimViewModel.selectSkimTab(SkimTab.EXPLORE) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .background(playerBg)
+                                .clickable { skimViewModel.selectSkimTab(SkimTab.PLAYER) }
+                                .padding(horizontal = 13.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Explore",
+                                text = "Player",
                                 fontFamily = DinProFamily,
                                 fontSize = 13.sp,
-                                fontWeight = if (exploreSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (exploreSelected) Color.White else Color(0x88FFFFFF)
-                            )
-                        }
-
-                        // "Moods"
-                        val moodsSelected = skimTab == SkimTab.MOODS
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (moodsSelected) Color(0x44FFFFFF) else Color.Transparent)
-                                .clickable { skimViewModel.selectSkimTab(SkimTab.MOODS) }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Moods",
-                                fontFamily = DinProFamily,
-                                fontSize = 13.sp,
-                                fontWeight = if (moodsSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (moodsSelected) Color.White else Color(0x88FFFFFF)
+                                fontWeight = if (playerSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = playerTextColor
                             )
                         }
                     }
@@ -719,6 +721,15 @@ fun SkimScreen(
 
     // 2. Queue / Up Next Bottom Sheet
     if (showQueueSheet) {
+        val queueListState = rememberLazyListState()
+        val grayscaleFilter = remember {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.18f) })
+        }
+        LaunchedEffect(showQueueSheet) {
+            if (tracks.isNotEmpty()) {
+                queueListState.scrollToItem(currentIndex.coerceIn(0, tracks.lastIndex))
+            }
+        }
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = queueSheetState,
@@ -737,7 +748,7 @@ fun SkimScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Up Next (${tracks.size})",
+                        text = "Up Next",
                         fontFamily = DinProFamily,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -750,7 +761,7 @@ fun SkimScreen(
                             Icon(
                                 imageVector = Icons.Default.Shuffle,
                                 contentDescription = "True Shuffle",
-                                tint = if (isTrueShuffle) Color(0xFF00E5FF) else Color(0xAAFFFFFF),
+                                tint = if (isTrueShuffle) RessoAccent else Color(0xAAFFFFFF),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -759,7 +770,7 @@ fun SkimScreen(
                                 fontFamily = DinProFamily,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isTrueShuffle) Color(0xFF00E5FF) else Color(0xAAFFFFFF)
+                                color = if (isTrueShuffle) RessoAccent else Color(0xAAFFFFFF)
                             )
                         }
                         TextButton(
@@ -793,14 +804,20 @@ fun SkimScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 LazyColumn(
+                    state = queueListState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(tracks) { idx, track ->
                         val isCurrent = idx == currentIndex
+                        val isPast = idx < currentIndex
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isCurrent) RessoAccent.copy(alpha = 0.2f) else Color(0xFF1C1B24),
+                            color = when {
+                                isCurrent -> RessoAccent.copy(alpha = 0.2f)
+                                isPast -> Color(0xFF16151C)
+                                else -> Color(0xFF1C1B24)
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
@@ -811,6 +828,7 @@ fun SkimScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .alpha(if (isPast) 0.50f else 1f)
                                     .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -818,6 +836,7 @@ fun SkimScreen(
                                     model = track.thumbnails?.lastOrNull()?.url,
                                     contentDescription = track.title,
                                     contentScale = ContentScale.Crop,
+                                    colorFilter = if (isPast) grayscaleFilter else null,
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(8.dp))
@@ -983,7 +1002,7 @@ fun SkimScreen(
                         .padding(vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.GraphicEq, null, tint = Color(0xFF00E5FF), modifier = Modifier.size(22.dp))
+                    Icon(Icons.Default.GraphicEq, null, tint = RessoAccent, modifier = Modifier.size(22.dp))
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text("Equalizer & Sound Effects", fontFamily = DinProFamily, fontSize = 15.sp, color = Color.White)
@@ -1007,7 +1026,7 @@ fun SkimScreen(
                                     type = "text/plain"
                                     putExtra(
                                         Intent.EXTRA_TEXT,
-                                        "Listening to \"${track.title}\" by $artist on Skim Music 🎵\nDownload Skim: https://github.com/Roixal/Kazatune/releases/tag/Stable"
+                                        "Listening to \"${track.title}\" by $artist on Skim Music\nDownload Skim: https://github.com/Roixal/Kazatune/releases/tag/Stable"
                                     )
                                 }
                                 context.startActivity(Intent.createChooser(shareIntent, "Share Track"))
@@ -1171,6 +1190,7 @@ fun SkimPageCard(
     isDownloaded: Boolean,
     isDownloading: Boolean,
     isFullscreenLyrics: Boolean,
+    showDiscRefreshTip: Boolean = false,
     djTransitionProgress: Float? = null,
     outgoingArtworkUrl: String? = null,
     repeatState: RepeatState = RepeatState.None,
@@ -1199,21 +1219,6 @@ fun SkimPageCard(
     }
     val currentLyricText = if (activeIndex >= 0) lines[activeIndex].words else null
     val nextLyricText = if (activeIndex >= 0 && activeIndex + 1 < lines.size) lines[activeIndex + 1].words else null
-
-    val effectiveDurationMs = when {
-        totalDurationMs > 0L -> totalDurationMs
-        (track.durationSeconds ?: 0) > 0 -> (track.durationSeconds ?: 0) * 1000L
-        else -> 180_000L
-    }
-
-    var sliderPosition by remember { mutableFloatStateOf(0f) }
-    var isUserDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentPositionMs) {
-        if (!isUserDragging) {
-            sliderPosition = (currentPositionMs.toFloat() / effectiveDurationMs).coerceIn(0f, 1f)
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -1325,7 +1330,8 @@ fun SkimPageCard(
                 .fillMaxSize()
                 .graphicsLayer { alpha = mixContentAlpha }
                 .statusBarsPadding()
-                .padding(top = 96.dp, bottom = 86.dp)
+                .navigationBarsPadding()
+                .padding(top = 96.dp, bottom = 84.dp)
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1421,40 +1427,91 @@ fun SkimPageCard(
             }
 
             // C. Song Title & Artist + Rotating Vinyl Disc
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        fontFamily = DinProFamily,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = artistName.ifBlank { "Unknown Artist" },
-                        fontFamily = DinProFamily,
-                        fontSize = 14.sp,
-                        color = Color(0xCCFFFFFF),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            fontFamily = DinProFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = artistName.ifBlank { "Unknown Artist" },
+                            fontFamily = DinProFamily,
+                            fontSize = 14.sp,
+                            color = Color(0xCCFFFFFF),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val isWaitingToStart = !isPlaying && currentPositionMs == 0L
+                        VinylDisc(
+                            artworkUrl = artworkUrl,
+                            isPlaying = isPlaying,
+                            isBuffering = isWaitingToStart,
+                            onClick = onReload,
+                            modifier = Modifier.size(48.dp)
+                        )
+                        if (isWaitingToStart) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Tap disc",
+                                fontFamily = DinProFamily,
+                                fontSize = 10.sp,
+                                color = Color(0x99FFFFFF)
+                            )
+                        }
+                    }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
-
-                VinylDisc(
-                    artworkUrl = artworkUrl,
-                    isPlaying = isPlaying,
-                    onClick = onReload,
-                    modifier = Modifier.size(48.dp)
-                )
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showDiscRefreshTip,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(280)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(y = (-42).dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xEC16151E),
+                        border = BorderStroke(1.dp, RessoAccent.copy(alpha = 0.6f)),
+                        shadowElevation = 8.dp
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = RessoAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Tap disc to refresh song on error",
+                                fontFamily = DinProFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -1517,20 +1574,20 @@ fun SkimPageCard(
                         )
                     }
 
-                    // Hook / Chorus Instant Jump Button (matches Like & Chat style)
+                    // Chorus / Hook Instant Jump Button
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { onHookClick() }
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = "Hook",
+                            imageVector = Icons.Default.MusicNote,
+                            contentDescription = "Jump to Chorus",
                             tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Hook",
+                            text = "Chorus",
                             fontFamily = DinProFamily,
                             fontSize = 12.sp,
                             color = Color.White
@@ -1655,46 +1712,14 @@ fun SkimPageCard(
 
                 Spacer(modifier = Modifier.width(12.dp))
 
-                // Interactive Audio Scrubber & Live Time Indicator
-                Column(modifier = Modifier.weight(1f)) {
-                    Slider(
-                        value = sliderPosition,
-                        onValueChange = { frac ->
-                            isUserDragging = true
-                            sliderPosition = frac
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        },
-                        onValueChangeFinished = {
-                            isUserDragging = false
-                            val seekTargetMs = (sliderPosition * effectiveDurationMs).toLong()
-                            onSeek(seekTargetMs)
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = RessoAccent,
-                            activeTrackColor = RessoAccent,
-                            inactiveTrackColor = Color(0x33FFFFFF)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = formatTimeMs(currentPositionMs),
-                            fontFamily = DinProFamily,
-                            fontSize = 11.sp,
-                            color = Color(0x88FFFFFF)
-                        )
-                        Text(
-                            text = formatTimeMs(effectiveDurationMs),
-                            fontFamily = DinProFamily,
-                            fontSize = 11.sp,
-                            color = Color(0x88FFFFFF)
-                        )
-                    }
-                }
+                // Apple Music-style Scrubber & Live Time Indicator
+                AppleMusicScrubber(
+                    currentPositionMs = currentPositionMs,
+                    totalDurationMs = totalDurationMs,
+                    fallbackDurationSeconds = track.durationSeconds,
+                    onSeek = onSeek,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -1738,14 +1763,6 @@ private fun DoubleTapHeartBurst(
     }
 }
 
-private fun formatTimeMs(millis: Long): String {
-    if (millis <= 0L) return "0:00"
-    val totalSeconds = millis / 1000
-    val minutes = totalSeconds / 60
-    val remainingSeconds = totalSeconds % 60
-    return String.format(java.util.Locale.US, "%d:%02d", minutes, remainingSeconds)
-}
-
 /**
  * Dedicated Landscape & Tablet Player:
  * Horizontal Apple Liquid Glass layout with Vinyl disc, audio scrubber, timing offset calibration,
@@ -1772,20 +1789,6 @@ fun SkimLandscapePlayer(
 ) {
     val artworkUrl = track.thumbnails?.lastOrNull()?.url
     val artistName = track.artists?.joinToString(", ") { it.name ?: "" } ?: ""
-    val effectiveDurationMs = when {
-        totalDurationMs > 0L -> totalDurationMs
-        (track.durationSeconds ?: 0) > 0 -> (track.durationSeconds ?: 0) * 1000L
-        else -> 180_000L
-    }
-
-    var sliderPosition by remember { mutableFloatStateOf(0f) }
-    var isUserDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentPositionMs) {
-        if (!isUserDragging) {
-            sliderPosition = (currentPositionMs.toFloat() / effectiveDurationMs).coerceIn(0f, 1f)
-        }
-    }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
         // Dynamic Fluid Mesh Gradient + Ambient backdrop
@@ -1891,34 +1894,14 @@ fun SkimLandscapePlayer(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Slim Scrubber
-                Column(modifier = Modifier.fillMaxWidth(0.86f)) {
-                    Slider(
-                        value = sliderPosition,
-                        onValueChange = {
-                            isUserDragging = true
-                            sliderPosition = it
-                        },
-                        onValueChangeFinished = {
-                            isUserDragging = false
-                            onSeek((sliderPosition * effectiveDurationMs).toLong())
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White,
-                            inactiveTrackColor = Color(0x38FFFFFF)
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(26.dp)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(formatTimeMs(currentPositionMs), fontFamily = DinProFamily, fontSize = 11.sp, color = Color(0x88FFFFFF))
-                        val remaining = (effectiveDurationMs - currentPositionMs).coerceAtLeast(0L)
-                        Text("-${formatTimeMs(remaining)}", fontFamily = DinProFamily, fontSize = 11.sp, color = Color(0x88FFFFFF))
-                    }
-                }
+                // Slim Apple Music-style Scrubber
+                AppleMusicScrubber(
+                    currentPositionMs = currentPositionMs,
+                    totalDurationMs = totalDurationMs,
+                    fallbackDurationSeconds = track.durationSeconds,
+                    onSeek = onSeek,
+                    modifier = Modifier.fillMaxWidth(0.86f)
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -1963,235 +1946,6 @@ fun SkimLandscapePlayer(
                     scrollOffset = -180,
                     modifier = Modifier.fillMaxSize()
                 )
-            }
-        }
-    }
-}
-
-/**
- * Dedicated Moods & Vibes Section alongside For You and Explore.
- */
-@Composable
-fun MoodsView(
-    skimViewModel: SkimViewModel,
-    onPlayTrack: (Track) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val activeMood by skimViewModel.activeMood.collectAsStateWithLifecycle()
-    val moodTracks by skimViewModel.moodTracks.collectAsStateWithLifecycle()
-    val isMoodLoading by skimViewModel.isMoodLoading.collectAsStateWithLifecycle()
-
-    val moods = listOf(
-        "⚡ All" to "Trending beats across all energizing tracks",
-        "⚡ Workout" to "High-tempo hits to power your workout & cardio",
-        "🌙 Chill" to "Smooth, laid-back melodies to relax and unwind",
-        "🔥 Trending" to "Viral music setting the charts on fire right now",
-        "💔 Sad" to "Deep emotional tracks and heartfelt ballads",
-        "☕ Focus" to "Ambient, lo-fi and deep work background rhythms",
-        "🎉 Party" to "Dance, club and upbeat anthems to ignite the room",
-        "🎧 Study" to "Calm instrumental soundscapes for learning",
-        "🚗 Road Trip" to "Sing-along road trip anthems for the open road",
-        "😴 Sleep" to "Gentle soothing frequencies for restful nights"
-    )
-
-    LaunchedEffect(Unit) {
-        if (moodTracks.isEmpty()) {
-            skimViewModel.loadMoodTracks(activeMood)
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Moods Selector Chips
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
-        ) {
-            items(moods) { (moodName, _) ->
-                val isSelected = moodName == activeMood
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isSelected) RessoAccent else Color(0x33252433),
-                    modifier = Modifier.clickable {
-                        skimViewModel.selectMood(moodName)
-                    }
-                ) {
-                    Text(
-                        text = moodName,
-                        fontFamily = DinProFamily,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) RessoOnAccent else Color(0xCCFFFFFF),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Active Mood Card Banner
-        val currentDesc = moods.find { it.first == activeMood }?.second ?: "Handpicked mood collection"
-        LiquidGlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            backgroundColor = LiquidGlassColors.GlassSurfaceDark,
-            borderBrush = LiquidGlassColors.GlassAccentBorderBrush
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activeMood,
-                        fontFamily = DinProFamily,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = currentDesc,
-                        fontFamily = DinProFamily,
-                        fontSize = 12.sp,
-                        color = Color(0xAAFFFFFF),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                if (moodTracks.isNotEmpty()) {
-                    LiquidGlassPill(
-                        onClick = {
-                            skimViewModel.setTracksAndPlay(moodTracks, 0)
-                            skimViewModel.selectSkimTab(SkimTab.FOR_YOU)
-                        },
-                        backgroundColor = RessoAccent,
-                        borderBrush = LiquidGlassColors.GlassAccentBorderBrush
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Play All", fontFamily = DinProFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        if (isMoodLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(color = RessoAccent, strokeWidth = 3.dp, modifier = Modifier.size(36.dp))
-            }
-        } else if (moodTracks.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No songs found for this mood.",
-                    fontFamily = DinProFamily,
-                    fontSize = 14.sp,
-                    color = Color(0x88FFFFFF)
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 90.dp)
-            ) {
-                itemsIndexed(moodTracks) { index, track ->
-                    LiquidGlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                skimViewModel.setTracksAndPlay(moodTracks, index)
-                                skimViewModel.selectSkimTab(SkimTab.FOR_YOU)
-                            },
-                        shape = RoundedCornerShape(14.dp),
-                        backgroundColor = Color(0x221F1E28),
-                        borderBrush = LiquidGlassColors.GlassBorderBrush,
-                        borderWidth = 0.5.dp
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val thumb = track.thumbnails?.lastOrNull()?.url
-                            Box(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF2C2B33)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!thumb.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = thumb,
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(50.dp)
-                                    )
-                                } else {
-                                    Icon(Icons.Default.MusicNote, null, tint = RessoAccent, modifier = Modifier.size(24.dp))
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    fontFamily = DinProFamily,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = track.artists?.joinToString(", ") { it.name ?: "" } ?: "Unknown Artist",
-                                    fontFamily = DinProFamily,
-                                    fontSize = 12.sp,
-                                    color = Color(0xAAFFFFFF),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play",
-                                tint = RessoAccent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                }
             }
         }
     }

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
@@ -227,7 +228,7 @@ fun AddToPlaylistBottomSheet(
                         modifier = Modifier
                             .size(36.dp)
                             .clip(CircleShape)
-                            .background(Color(0x33FF0050)),
+                            .background(RessoAccent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -417,13 +418,13 @@ fun AddToPlaylistBottomSheet(
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF252430)),
+                                        .background(AppChipSurface),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                                         contentDescription = null,
-                                        tint = if (isAlreadyInPlaylist) Color(0xFF00E5FF) else Color.White,
+                                        tint = if (isAlreadyInPlaylist) RessoAccent else Color.White,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -449,7 +450,7 @@ fun AddToPlaylistBottomSheet(
                                 if (isAlreadyInPlaylist) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = Color(0x1F00E5FF)
+                                        color = RessoAccent.copy(alpha = 0.14f)
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -458,7 +459,7 @@ fun AddToPlaylistBottomSheet(
                                             Icon(
                                                 imageVector = Icons.Default.Check,
                                                 contentDescription = null,
-                                                tint = Color(0xFF00E5FF),
+                                                tint = RessoAccent,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -467,7 +468,7 @@ fun AddToPlaylistBottomSheet(
                                                 fontFamily = DinProFamily,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF00E5FF)
+                                                color = RessoAccent
                                             )
                                         }
                                     }

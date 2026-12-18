@@ -39,7 +39,8 @@ import kotlin.math.sin
 private data class MeshPaletteColors(
     val vibrant: Color,
     val darkVibrant: Color,
-    val dominant: Color
+    val dominant: Color,
+    val accentGlow: Color
 )
 
 /**
@@ -63,10 +64,10 @@ fun DynamicFluidMesh(
     val fallbackPalette = remember(seedString, primaryColor, secondaryColor, tertiaryColor) {
         val hash = seedString.hashCode()
         when (kotlin.math.abs(hash % 4)) {
-            0 -> MeshPaletteColors(primaryColor, tertiaryColor, secondaryColor)
-            1 -> MeshPaletteColors(secondaryColor, primaryColor, tertiaryColor)
-            2 -> MeshPaletteColors(tertiaryColor, secondaryColor, primaryColor)
-            else -> MeshPaletteColors(Color(0xFFFF2E93), Color(0xFF7000FF), Color(0xFF00F0FF))
+            0 -> MeshPaletteColors(primaryColor, tertiaryColor, secondaryColor, primaryColor)
+            1 -> MeshPaletteColors(secondaryColor, primaryColor, tertiaryColor, secondaryColor)
+            2 -> MeshPaletteColors(tertiaryColor, secondaryColor, primaryColor, tertiaryColor)
+            else -> MeshPaletteColors(Color(0xFFFF2E93), Color(0xFF7000FF), Color(0xFF00F0FF), Color(0xFFFF85B3))
         }
     }
 
@@ -100,6 +101,11 @@ fun DynamicFluidMesh(
         animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
         label = "FluidMeshDominant"
     )
+    val color4 by animateColorAsState(
+        targetValue = paletteColors.accentGlow,
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+        label = "FluidMeshGlow"
+    )
 
     val infiniteTransition = rememberInfiniteTransition(label = "FluidMeshDrift")
 
@@ -107,17 +113,17 @@ fun DynamicFluidMesh(
         initialValue = 0f,
         targetValue = 2f * Math.PI.toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing),
+            animation = tween(durationMillis = 12000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "FluidMeshPhase"
     )
 
     val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.12f,
+        initialValue = 0.88f,
+        targetValue = 1.14f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 7000, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 5500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "FluidMeshPulse"
@@ -166,8 +172,8 @@ fun DynamicFluidMesh(
             )
 
             // Orb 3: DarkVibrant swatch anchoring depth in lower-left
-            val x3 = width * (0.30f + 0.20f * sin(phase + 2.1f))
-            val y3 = height * (0.76f + 0.16f * cos(phase + 1.2f))
+            val x3 = width * (0.30f + 0.24f * sin(phase + 2.1f))
+            val y3 = height * (0.76f + 0.18f * cos(phase + 1.2f))
             val radius3 = maxDim * 0.82f
             drawCircle(
                 brush = Brush.radialGradient(
@@ -181,6 +187,24 @@ fun DynamicFluidMesh(
                 ),
                 center = Offset(x3, y3),
                 radius = radius3
+            )
+
+            // Orb 4: Light/muted accent highlight drifting across upper-right to keep color fluid
+            val x4 = width * (0.76f + 0.20f * sin(phase + 3.8f))
+            val y4 = height * (0.24f + 0.20f * cos(phase * 0.9f + 1.7f))
+            val radius4 = maxDim * 0.65f * pulse
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        color4.copy(alpha = orbAlpha * 0.72f),
+                        color4.copy(alpha = orbAlpha * 0.24f),
+                        Color.Transparent
+                    ),
+                    center = Offset(x4, y4),
+                    radius = radius4
+                ),
+                center = Offset(x4, y4),
+                radius = radius4
             )
         }
     }
@@ -211,11 +235,15 @@ private suspend fun extractPaletteColors(
             ?: palette.darkMutedSwatch?.rgb
         val dominantRgb = palette.dominantSwatch?.rgb
             ?: palette.mutedSwatch?.rgb
+        val glowRgb = palette.lightVibrantSwatch?.rgb
+            ?: palette.mutedSwatch?.rgb
+            ?: vibrantRgb
 
         MeshPaletteColors(
             vibrant = vibrantRgb?.let(::Color) ?: fallback.vibrant,
             darkVibrant = darkVibrantRgb?.let(::Color) ?: fallback.darkVibrant,
-            dominant = dominantRgb?.let(::Color) ?: fallback.dominant
+            dominant = dominantRgb?.let(::Color) ?: fallback.dominant,
+            accentGlow = glowRgb?.let(::Color) ?: fallback.accentGlow
         )
     } catch (_: Exception) {
         null

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
@@ -204,7 +205,7 @@ fun SleepTimerBottomSheet(
                     val isSelected = timeRemainingMinutes == mins
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) RessoAccent else Color(0xFF22212B),
+                        color = if (isSelected) RessoAccent else AppChipSurface,
                         modifier = Modifier.clickable {
                             onSetTimer(mins)
                             onDismissRequest()
@@ -215,7 +216,7 @@ fun SleepTimerBottomSheet(
                             fontFamily = DinProFamily,
                             fontSize = 13.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color.White else Color(0xDDFFFFFF),
+                            color = if (isSelected) RessoOnAccent else Color(0xDDFFFFFF),
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                         )
                     }

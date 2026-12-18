@@ -38,7 +38,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.unit.ColorProvider
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -50,7 +50,12 @@ import com.maxrave.domain.mediaservice.handler.MediaPlayerHandler
 import com.maxrave.domain.mediaservice.handler.PlayerEvent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
@@ -67,21 +72,36 @@ class TurntableWidget : GlanceAppWidget(), KoinComponent {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     private val mediaPlayerHandler by inject<MediaPlayerHandler>()
-    private val scope = CoroutineScope(Dispatchers.Main)
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var observerJob: Job? = null
+
+    private fun ensureObserving(context: Context) {
+        if (observerJob?.isActive == true) return
+        val appContext = context.applicationContext
+        observerJob = scope.launch {
+            launch {
+                mediaPlayerHandler.controlState
+                    .map { it.isPlaying }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collectLatest { updateWidget(appContext) }
+            }
+            launch {
+                mediaPlayerHandler.nowPlayingState
+                    .map { it.mediaItem.mediaId to it.mediaItem.metadata.artworkUri }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collectLatest { updateWidget(appContext) }
+            }
+        }
+    }
 
     @SuppressLint("RestrictedApi")
     override suspend fun provideGlance(
         context: Context,
         id: GlanceId,
     ) {
-        scope.launch {
-            launch {
-                mediaPlayerHandler.controlState.collectLatest { updateWidget(context) }
-            }
-            launch {
-                mediaPlayerHandler.nowPlayingState.collectLatest { updateWidget(context) }
-            }
-        }
+        ensureObserving(context)
 
         provideContent {
             GlanceTheme {
@@ -99,7 +119,7 @@ class TurntableWidget : GlanceAppWidget(), KoinComponent {
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .allowHardware(false)
                             .build()
-                        val loaded = (ImageLoader(context).execute(request) as? SuccessResult)?.image?.toBitmap()
+                        val loaded = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toBitmap()
                         artwork = loaded
                     }
                 }
@@ -147,7 +167,7 @@ class TurntableWidget : GlanceAppWidget(), KoinComponent {
                                     .size(32.dp)
                                     .padding(4.dp)
                                     .clickable {
-                                        CoroutineScope(Dispatchers.Main).launch {
+                                        scope.launch {
                                             mediaPlayerHandler.onPlayerEvent(PlayerEvent.Previous)
                                         }
                                     },
@@ -170,7 +190,7 @@ class TurntableWidget : GlanceAppWidget(), KoinComponent {
                                     modifier = GlanceModifier
                                         .size(22.dp)
                                         .clickable {
-                                            CoroutineScope(Dispatchers.Main).launch {
+                                            scope.launch {
                                                 mediaPlayerHandler.onPlayerEvent(PlayerEvent.PlayPause)
                                             }
                                         },
@@ -185,7 +205,7 @@ class TurntableWidget : GlanceAppWidget(), KoinComponent {
                                     .size(32.dp)
                                     .padding(4.dp)
                                     .clickable {
-                                        CoroutineScope(Dispatchers.Main).launch {
+                                        scope.launch {
                                             mediaPlayerHandler.onPlayerEvent(PlayerEvent.Next)
                                         }
                                     },

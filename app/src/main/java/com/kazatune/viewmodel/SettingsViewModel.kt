@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 val EQUALIZER_BANDS_HZ = listOf("31Hz", "62Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz")
 
@@ -37,7 +39,8 @@ val EQUALIZER_PRESETS = mapOf(
 class SettingsViewModel(
     private val dataStoreManager: DataStoreManager,
     private val cacheRepository: CacheRepository,
-    private val mediaPlayerHandler: MediaPlayerHandler
+    private val mediaPlayerHandler: MediaPlayerHandler,
+    private val appCacheDir: File? = null
 ) : ViewModel() {
 
     private val _quality = MutableStateFlow("High")
@@ -52,17 +55,14 @@ class SettingsViewModel(
     private val _cacheSizeMb = MutableStateFlow("0 MB")
     val cacheSizeMb: StateFlow<String> = _cacheSizeMb.asStateFlow()
 
+    private val _songCacheLimitMb = MutableStateFlow(512)
+    val songCacheLimitMb: StateFlow<Int> = _songCacheLimitMb.asStateFlow()
+
     private val _isYtMusicLoggedIn = MutableStateFlow(false)
     val isYtMusicLoggedIn: StateFlow<Boolean> = _isYtMusicLoggedIn.asStateFlow()
 
     private val _sponsorBlockEnabled = MutableStateFlow(true)
     val sponsorBlockEnabled: StateFlow<Boolean> = _sponsorBlockEnabled.asStateFlow()
-
-    private val _lastfmUsername = MutableStateFlow("")
-    val lastfmUsername: StateFlow<String> = _lastfmUsername.asStateFlow()
-
-    private val _lastfmScrobbleEnabled = MutableStateFlow(true)
-    val lastfmScrobbleEnabled: StateFlow<Boolean> = _lastfmScrobbleEnabled.asStateFlow()
 
     private val _crossfadeEnabled = MutableStateFlow(false)
     val crossfadeEnabled: StateFlow<Boolean> = _crossfadeEnabled.asStateFlow()
@@ -78,6 +78,8 @@ class SettingsViewModel(
 
     private val _equalizerPreset = MutableStateFlow("Flat")
     val equalizerPreset: StateFlow<String> = _equalizerPreset.asStateFlow()
+
+    private var baseEqualizerBands: List<Float> = PRESET_FLAT
 
     private val _equalizerBands = MutableStateFlow(PRESET_FLAT)
     val equalizerBands: StateFlow<List<Float>> = _equalizerBands.asStateFlow()
@@ -119,16 +121,6 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            dataStoreManager.lastfmUsername.collect { u ->
-                _lastfmUsername.value = u
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            dataStoreManager.lastfmScrobbleEnabled.collect { sc ->
-                _lastfmScrobbleEnabled.value = sc == DataStoreManager.Values.TRUE || sc.equals("true", ignoreCase = true)
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
             dataStoreManager.crossfadeEnabled.collect { enabled ->
                 _crossfadeEnabled.value = enabled == DataStoreManager.Values.TRUE
             }
@@ -149,13 +141,22 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            dataStoreManager.maxSongCacheSize.collect { limitMb ->
+                _songCacheLimitMb.value = if (limitMb > 0) limitMb else 512
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
             dataStoreManager.equalizerBands.collect { bandsStr ->
                 val parsed = bandsStr.split(",").mapNotNull { it.trim().toFloatOrNull() }
                 if (parsed.size == 10) {
+                    if (baseEqualizerBands == PRESET_FLAT && _equalizerBassBoost.value == 0f) {
+                        baseEqualizerBands = parsed
+                    }
                     _equalizerBands.value = parsed
                     val matched = EQUALIZER_PRESETS.entries.firstOrNull { it.value == parsed }?.key ?: "Custom"
                     _equalizerPreset.value = matched
                 } else if (bandsStr.isBlank()) {
+                    baseEqualizerBands = PRESET_FLAT
                     _equalizerBands.value = PRESET_FLAT
                     _equalizerPreset.value = "Flat"
                 }
@@ -166,10 +167,13 @@ class SettingsViewModel(
     fun calculateCacheSize() {
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                // Deliberately exclude DOWNLOAD_CACHE so offline tracks are never counted or wiped as disposable cache.
                 val playerBytes = cacheRepository.getCacheSize(Config.PLAYER_CACHE)
-                val downloadBytes = cacheRepository.getCacheSize(Config.DOWNLOAD_CACHE)
                 val canvasBytes = cacheRepository.getCacheSize(Config.CANVAS_CACHE)
-                val totalMb = (playerBytes + downloadBytes + canvasBytes) / (1024 * 1024)
+                val extraBytes = listOf("image_cache", "updates", "shared").sumOf { name ->
+                    appCacheDir?.let { directoryBytes(File(it, name)) } ?: 0L
+                }
+                val totalMb = (playerBytes + canvasBytes + extraBytes) / (1024 * 1024)
                 _cacheSizeMb.value = "$totalMb MB"
             } catch (e: Exception) {
                 _cacheSizeMb.value = "0 MB"
@@ -180,10 +184,27 @@ class SettingsViewModel(
     fun clearCache() {
         viewModelScope.launch(Dispatchers.IO) {
             cacheRepository.clearCache(Config.PLAYER_CACHE)
-            cacheRepository.clearCache(Config.DOWNLOAD_CACHE)
             cacheRepository.clearCache(Config.CANVAS_CACHE)
+            appCacheDir?.let { root ->
+                listOf("image_cache", "updates", "shared").forEach { name ->
+                    File(root, name).deleteRecursively()
+                }
+            }
             calculateCacheSize()
         }
+    }
+
+    fun setSongCacheLimitMb(limitMb: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val normalized = if (limitMb > 0) limitMb else 512
+            dataStoreManager.setMaxSongCacheSize(normalized)
+            _songCacheLimitMb.value = normalized
+        }
+    }
+
+    private fun directoryBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
     }
 
     fun setQuality(newQuality: String) {
@@ -222,13 +243,6 @@ class SettingsViewModel(
         }
     }
 
-    fun toggleLastfmScrobble(enabled: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dataStoreManager.setLastfmScrobbleEnabled(enabled)
-            _lastfmScrobbleEnabled.value = enabled
-        }
-    }
-
     fun toggleCrossfade(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             dataStoreManager.setCrossfadeEnabled(enabled)
@@ -247,23 +261,6 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             dataStoreManager.setCrossfadeDjMode(enabled)
             _crossfadeDjMode.value = enabled
-        }
-    }
-
-    fun saveLastfmSession(sessionKey: String, username: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dataStoreManager.setLastfmSession(sessionKey.trim(), username.trim())
-            dataStoreManager.setLastfmScrobbleEnabled(true)
-            dataStoreManager.setLocalTrackingEnabled(true)
-            _lastfmUsername.value = username.trim()
-            _lastfmScrobbleEnabled.value = true
-        }
-    }
-
-    fun logoutLastfm() {
-        viewModelScope.launch(Dispatchers.IO) {
-            dataStoreManager.setLastfmSession("", "")
-            _lastfmUsername.value = ""
         }
     }
 
@@ -292,19 +289,21 @@ class SettingsViewModel(
 
     fun selectEqualizerPreset(presetName: String) {
         val bands = EQUALIZER_PRESETS[presetName] ?: return
+        baseEqualizerBands = bands
+        _equalizerPreset.value = presetName
         viewModelScope.launch(Dispatchers.IO) {
-            _equalizerPreset.value = presetName
-            applyBandsAndBass(bands, _equalizerBassBoost.value)
+            applyBandsAndBass()
         }
     }
 
     fun setEqualizerBand(index: Int, gainDb: Float) {
-        val current = _equalizerBands.value.toMutableList()
+        val current = baseEqualizerBands.toMutableList()
         if (index in current.indices) {
             current[index] = gainDb.coerceIn(-12f, 12f)
+            baseEqualizerBands = current
             _equalizerPreset.value = "Custom"
             viewModelScope.launch(Dispatchers.IO) {
-                applyBandsAndBass(current, _equalizerBassBoost.value)
+                applyBandsAndBass()
             }
         }
     }
@@ -312,20 +311,30 @@ class SettingsViewModel(
     fun setBassBoost(strength: Float) {
         _equalizerBassBoost.value = strength.coerceIn(0f, 1f)
         viewModelScope.launch(Dispatchers.IO) {
-            applyBandsAndBass(_equalizerBands.value, _equalizerBassBoost.value)
+            applyBandsAndBass()
         }
     }
 
-    private suspend fun applyBandsAndBass(baseBands: List<Float>, bassBoost: Float) {
-        val adjusted = baseBands.toMutableList()
-        val extraBassDb = bassBoost * 6.0f
-        if (adjusted.isNotEmpty()) adjusted[0] = (adjusted[0] + extraBassDb).coerceIn(-12f, 12f)
-        if (adjusted.size > 1) adjusted[1] = (adjusted[1] + extraBassDb * 0.75f).coerceIn(-12f, 12f)
-
+    private suspend fun applyBandsAndBass() {
+        val (adjusted, preamp) = computeBoostedEqBands(baseEqualizerBands, _equalizerBassBoost.value)
         _equalizerBands.value = adjusted
         dataStoreManager.setEqualizerBands(adjusted)
-        val maxGain = maxOf(0f, adjusted.maxOrNull() ?: 0f)
-        val preamp = if (maxGain > 0f) -maxGain else 0f
         dataStoreManager.setEqualizerPreamp(preamp)
+    }
+
+    internal companion object {
+        internal fun computeBoostedEqBands(
+            baseBands: List<Float>,
+            bassBoost: Float
+        ): Pair<List<Float>, Float> {
+            val clampedBoost = bassBoost.coerceIn(0f, 1f)
+            val adjusted = baseBands.toMutableList()
+            val extraBassDb = clampedBoost * 6.0f
+            if (adjusted.isNotEmpty()) adjusted[0] = (adjusted[0] + extraBassDb).coerceIn(-12f, 12f)
+            if (adjusted.size > 1) adjusted[1] = (adjusted[1] + extraBassDb * 0.75f).coerceIn(-12f, 12f)
+            val maxGain = maxOf(0f, adjusted.maxOrNull() ?: 0f)
+            val preamp = if (maxGain > 0f) -maxGain else 0f
+            return adjusted to preamp
+        }
     }
 }

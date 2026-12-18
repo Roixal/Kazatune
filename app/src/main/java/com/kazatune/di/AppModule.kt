@@ -1,5 +1,6 @@
 package com.kazatune.di
 
+import com.kazatune.migration.PlaylistMigrationManager
 import com.kazatune.mix.PlaylistMixManager
 import com.kazatune.updater.UpdateNotificationHelper
 import com.kazatune.updater.UpdatePreferences
@@ -12,6 +13,7 @@ import com.kazatune.viewmodel.SettingsViewModel
 import com.kazatune.viewmodel.SkimViewModel
 import com.kazatune.viewmodel.TasteViewModel
 import com.kazatune.viewmodel.UpdateViewModel
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -20,6 +22,17 @@ val appModule = module {
     single { UpdateNotificationHelper(get()) }
     single { UpdateRepository(get(), get()) }
     single { PlaylistMixManager(get()) }
+    single {
+        PlaylistMigrationManager(
+            context = androidContext(),
+            localPlaylistRepository = get(),
+            playlistRepository = get(),
+            searchRepository = get(),
+            songRepository = get(),
+            importRepository = get(),
+            playlistMixManager = get()
+        )
+    }
 
     viewModel {
         UpdateViewModel(
@@ -45,7 +58,6 @@ val appModule = module {
     viewModel {
         SearchViewModel(
             searchRepository = get(),
-            homeRepository = get(),
             mediaPlayerHandler = get(),
             albumRepository = get(),
             playlistRepository = get(),
@@ -74,7 +86,8 @@ val appModule = module {
         SettingsViewModel(
             dataStoreManager = get(),
             cacheRepository = get(),
-            mediaPlayerHandler = get()
+            mediaPlayerHandler = get(),
+            appCacheDir = androidContext().cacheDir
         )
     }
     viewModel {
@@ -85,12 +98,7 @@ val appModule = module {
     }
     viewModel {
         PlaylistMigrationViewModel(
-            localPlaylistRepository = get(),
-            playlistRepository = get(),
-            searchRepository = get(),
-            songRepository = get(),
-            importRepository = get(),
-            playlistMixManager = get()
+            migrationManager = get()
         )
     }
 }

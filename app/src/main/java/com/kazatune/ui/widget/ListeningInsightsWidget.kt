@@ -94,7 +94,7 @@ class ListeningInsightsWidget : GlanceAppWidget(), KoinComponent {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "🎧 Skim Listening Insights",
+                                text = "Listening Insights",
                                 style = TextStyle(
                                     color = ColorProvider(Color(0xFFFF3366)),
                                     fontSize = 13.sp,

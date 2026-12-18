@@ -23,6 +23,9 @@ import com.kazatune.updater.ui.UpdateDialog
 import com.kazatune.viewmodel.UpdateViewModel
 import com.maxrave.media3.di.setServiceActivitySession
 import com.maxrave.media3.di.startService
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kazatune.ui.component.MainTab
@@ -143,40 +147,62 @@ fun MainRootScreen(
     ) {
         // Tab Content
         Box(modifier = Modifier.fillMaxSize()) {
-            when (currentTab) {
-                MainTab.SKIM -> SkimScreen(
-                    skimViewModel = skimViewModel,
-                    onFullscreenLyricsChange = { isFullscreenLyrics = it }
-                )
-                MainTab.SEARCH -> SearchScreen(
-                    onPlayTrack = { track ->
-                        skimViewModel.playTrackAndStartRadio(track)
-                        currentTab = MainTab.SKIM
-                    },
-                    onPlayTracks = { tracks, initialIndex ->
-                        skimViewModel.setTracksAndPlay(tracks, initialIndex)
-                        currentTab = MainTab.SKIM
-                    }
-                )
-                MainTab.LIBRARY -> LibraryScreen(
-                    onPlayTrack = { track ->
-                        skimViewModel.playTrackAndStartRadio(track)
-                        currentTab = MainTab.SKIM
-                    },
-                    onPlayTracks = { tracks, initialIndex ->
-                        skimViewModel.setTracksAndPlay(tracks, initialIndex)
-                        currentTab = MainTab.SKIM
-                    }
-                )
-                MainTab.SETTINGS -> SettingsScreen(updateViewModel = updateViewModel)
+            Crossfade(
+                targetState = currentTab,
+                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                label = "MainTabCrossfade"
+            ) { tab ->
+                when (tab) {
+                    MainTab.SKIM -> SkimScreen(
+                        skimViewModel = skimViewModel,
+                        onFullscreenLyricsChange = { isFullscreenLyrics = it }
+                    )
+                    MainTab.SEARCH -> SearchScreen(
+                        skimViewModel = skimViewModel,
+                        onPlayTrack = { track ->
+                            skimViewModel.playTrackAndStartRadio(track)
+                            currentTab = MainTab.SKIM
+                        },
+                        onPlayTracks = { tracks, initialIndex ->
+                            skimViewModel.setTracksAndPlay(tracks, initialIndex)
+                            currentTab = MainTab.SKIM
+                        }
+                    )
+                    MainTab.LIBRARY -> LibraryScreen(
+                        onPlayTrack = { track ->
+                            skimViewModel.playTrackAndStartRadio(track)
+                            currentTab = MainTab.SKIM
+                        },
+                        onPlayTracks = { tracks, initialIndex ->
+                            skimViewModel.setTracksAndPlay(tracks, initialIndex)
+                            currentTab = MainTab.SKIM
+                        }
+                    )
+                    MainTab.SETTINGS -> SettingsScreen(updateViewModel = updateViewModel)
+                }
             }
         }
 
         // Bottom Bar & Mini Player Bar (hidden in landscape mode or fullscreen lyrics)
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         if (!isLandscape && !(currentTab == MainTab.SKIM && isFullscreenLyrics)) {
+            val chromeModifier = if (currentTab != MainTab.SKIM) {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0xD9000000),
+                                Color.Black
+                            )
+                        )
+                    )
+            } else {
+                Modifier.align(Alignment.BottomCenter)
+            }
             Column(
-                modifier = Modifier.align(Alignment.BottomCenter)
+                modifier = chromeModifier
             ) {
                 // Show Mini Player when NOT on Skim tab
                 if (currentTab != MainTab.SKIM) {
@@ -191,7 +217,6 @@ fun MainRootScreen(
                         progress = miniProgress,
                         onTogglePlayPause = { skimViewModel.togglePlayPause() },
                         onClick = {
-                            skimViewModel.selectSkimTab(com.kazatune.viewmodel.SkimTab.FOR_YOU)
                             currentTab = MainTab.SKIM
                         }
                     )
@@ -200,9 +225,6 @@ fun MainRootScreen(
                 SkimMusicBottomBar(
                     currentTab = currentTab,
                     onTabSelected = { tab ->
-                        if (tab == MainTab.SKIM && currentTab != MainTab.SKIM) {
-                            skimViewModel.selectSkimTab(com.kazatune.viewmodel.SkimTab.FOR_YOU)
-                        }
                         currentTab = tab
                     }
                 )

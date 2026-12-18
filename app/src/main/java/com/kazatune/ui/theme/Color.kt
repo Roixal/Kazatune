@@ -85,6 +85,8 @@ val AppBackground: Color
     get() = if (AppAccentState.amoledModeEnabled) Color.Black else Color(0xFF0F0E13)
 val AppCardBackground: Color
     get() = if (AppAccentState.amoledModeEnabled) Color(0xFF08080A) else Color(0xFF181720)
+val AppChipSurface: Color
+    get() = if (AppAccentState.amoledModeEnabled) Color(0xFF141418) else Color(0xFF252430)
 val AppCardBorder: BorderStroke?
     get() = if (AppAccentState.amoledModeEnabled) BorderStroke(1.dp, Color(0x18FFFFFF)) else null
 val RessoDarkSurface: Color
@@ -94,6 +96,8 @@ val RessoCardDark: Color
 val RessoAccentRed = Color(0xFFFF0050)
 val RessoAccent: Color
     get() = AppAccentState.accentColor
+val RessoSecondaryAccent: Color
+    get() = if (RessoAccent.luminance() > 0.65f) Color(0xFFA7B1C2) else RessoAccent.copy(alpha = 0.72f)
 val RessoOnAccent: Color
     get() = if (RessoAccent.luminance() > 0.65f) Color.Black else Color.White
 val RessoAccentCyan = Color(0xFF00F2FE)

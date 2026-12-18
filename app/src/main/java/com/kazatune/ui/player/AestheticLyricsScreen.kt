@@ -3,11 +3,20 @@ package com.kazatune.ui.player
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -47,8 +56,6 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +83,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.kazatune.ui.component.AppleMusicScrubber
 import com.kazatune.ui.component.DynamicFluidMesh
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -138,21 +146,6 @@ fun AestheticLyricsScreen(
         }
     }
 
-    val effectiveDurationMs = when {
-        totalDurationMs > 0L -> totalDurationMs
-        (track.durationSeconds ?: 0) > 0 -> (track.durationSeconds ?: 0) * 1000L
-        else -> 180_000L
-    }
-
-    var sliderPosition by remember { mutableFloatStateOf(0f) }
-    var isUserDragging by remember { mutableStateOf(false) }
-
-    LaunchedEffect(currentPositionMs) {
-        if (!isUserDragging) {
-            sliderPosition = (currentPositionMs.toFloat() / effectiveDurationMs).coerceIn(0f, 1f)
-        }
-    }
-
     // Auto-scroll the list to keep the active line centered
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
@@ -188,58 +181,82 @@ fun AestheticLyricsScreen(
                 )
             }
     ) {
-        // ─── Layer 0: Dynamic Fluid Mesh Gradient (Palette API) ───
+        // ─── Layer 0: Dynamic Fluid Mesh Gradient (Palette API from album art) ───
         DynamicFluidMesh(
             seedString = track.videoId,
-            artworkUrl = artworkUrl
+            artworkUrl = artworkUrl,
+            orbAlpha = 0.88f
         )
 
-        // ─── Layer 1: Blurred Album Art Backdrop ───
-        AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(artworkUrl)
-                .size(200, 200)
-                .crossfade(true)
-                .build(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+        // ─── Layer 1: Continuously Drifting Blurred Album Art Wash ───
+        val bgTransition = rememberInfiniteTransition(label = "LyricsBlurDrift")
+        val bgPhase by bgTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 16000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "LyricsBlurPhase"
+        )
+        val blurRequest = ImageRequest.Builder(LocalContext.current)
+            .data(artworkUrl)
+            .size(120, 120)
+            .crossfade(true)
+            .build()
+
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .blur(48.dp)
-                .alpha(0.65f)
-                .scale(1.2f) // Scale up slightly to avoid blur edge artifacts
-        )
+                .clipToBounds()
+        ) {
+            AsyncImage(
+                model = blurRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = 0.45f
+                        scaleX = 1.65f + 0.14f * sin(bgPhase)
+                        scaleY = 1.65f + 0.14f * sin(bgPhase)
+                        rotationZ = 18f * sin(bgPhase * 0.5f)
+                        translationX = size.width * 0.12f * cos(bgPhase)
+                        translationY = size.height * 0.10f * sin(bgPhase)
+                    }
+                    .blur(48.dp)
+            )
+            AsyncImage(
+                model = blurRequest,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = 0.32f
+                        scaleX = 1.75f + 0.12f * cos(bgPhase)
+                        scaleY = 1.75f + 0.12f * cos(bgPhase)
+                        rotationZ = -22f * cos(bgPhase * 0.5f)
+                        translationX = -size.width * 0.14f * sin(bgPhase * 0.8f)
+                        translationY = -size.height * 0.11f * cos(bgPhase * 0.8f)
+                    }
+                    .blur(48.dp)
+            )
+        }
 
-        // ─── Layer 2: Multi-layered Dark Vignette ───
+        // ─── Layer 2: Balanced Contrast Scrim (preserves living album colors behind white lyrics) ───
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
                         colorStops = arrayOf(
-                            0.0f to Color(0xDD0A090F),
-                            0.15f to Color(0xBB0A090F),
-                            0.4f to Color(0x880A090F),
-                            0.6f to Color(0x880A090F),
-                            0.85f to Color(0xCC0A090F),
-                            1.0f to Color(0xF50A090F)
+                            0.0f to Color(0x700A090F),
+                            0.18f to Color(0x450A090F),
+                            0.50f to Color(0x360A090F),
+                            0.82f to Color(0x660A090F),
+                            1.0f to Color(0xB80A090F)
                         )
-                    )
-                )
-        )
-
-        // ─── Layer 3: Accent Gradient Wash (subtle color from accent) ───
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            RessoAccent.copy(alpha = 0.09f),
-                            Color.Transparent
-                        ),
-                        center = Offset(0.5f, 0.3f),
-                        radius = 900f
                     )
                 )
         )
@@ -503,46 +520,13 @@ fun AestheticLyricsScreen(
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 8.dp)
             ) {
-                // Scrubber
-                Slider(
-                    value = sliderPosition,
-                    onValueChange = { frac ->
-                        isUserDragging = true
-                        sliderPosition = frac
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    },
-                    onValueChangeFinished = {
-                        isUserDragging = false
-                        onSeek((sliderPosition * effectiveDurationMs).toLong())
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color(0x33FFFFFF)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                // Apple Music-style Scrubber & Time indicators
+                AppleMusicScrubber(
+                    currentPositionMs = currentPositionMs,
+                    totalDurationMs = totalDurationMs,
+                    fallbackDurationSeconds = track.durationSeconds,
+                    onSeek = onSeek
                 )
-
-                // Time indicators
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = formatTimeMsCompact(currentPositionMs),
-                        fontFamily = DinProFamily,
-                        fontSize = 11.sp,
-                        color = Color(0x88FFFFFF)
-                    )
-                    Text(
-                        text = formatTimeMsCompact(effectiveDurationMs),
-                        fontFamily = DinProFamily,
-                        fontSize = 11.sp,
-                        color = Color(0x88FFFFFF)
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -607,13 +591,4 @@ fun AestheticLyricsScreen(
             }
         }
     }
-}
-
-/** Compact time formatter for the lyrics screen scrubber. */
-private fun formatTimeMsCompact(millis: Long): String {
-    if (millis <= 0L) return "0:00"
-    val totalSeconds = millis / 1000
-    val minutes = totalSeconds / 60
-    val remainingSeconds = totalSeconds % 60
-    return String.format(java.util.Locale.US, "%d:%02d", minutes, remainingSeconds)
 }

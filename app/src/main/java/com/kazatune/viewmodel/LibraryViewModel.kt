@@ -39,6 +39,17 @@ enum class LibraryTab {
     ALL, LIKED, DOWNLOADS, PLAYLISTS
 }
 
+data class OpenedPlaylistState(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val thumbnailUrl: String?,
+    val isLocal: Boolean,
+    val localPlaylistId: Long? = null,
+    val tracks: List<Track> = emptyList(),
+    val isLoading: Boolean = false
+)
+
 class LibraryViewModel(
     private val songRepository: SongRepository,
     private val localPlaylistRepository: LocalPlaylistRepository,
@@ -72,6 +83,10 @@ class LibraryViewModel(
     // Dedicated Downloads Section Banner
     private val _isDownloadedSongsBannerOpen = MutableStateFlow(false)
     val isDownloadedSongsBannerOpen: StateFlow<Boolean> = _isDownloadedSongsBannerOpen.asStateFlow()
+
+    // Opened Playlist Detail View (local or remote YouTube playlist)
+    private val _openedPlaylist = MutableStateFlow<OpenedPlaylistState?>(null)
+    val openedPlaylist: StateFlow<OpenedPlaylistState?> = _openedPlaylist.asStateFlow()
 
     // Spotify-style Playlist Mix configurations & track BPM/Camelot metadata
     val mixConfigs: StateFlow<Map<String, PlaylistMixSettings>> = playlistMixManager.mixConfigs
@@ -125,6 +140,7 @@ class LibraryViewModel(
     }
 
     fun openLikedSongsBanner() {
+        _openedPlaylist.value = null
         _isLikedSongsBannerOpen.value = true
         _isDownloadedSongsBannerOpen.value = false
     }
@@ -137,6 +153,7 @@ class LibraryViewModel(
     }
 
     fun openDownloadedSongsBanner() {
+        _openedPlaylist.value = null
         _isDownloadedSongsBannerOpen.value = true
         _isLikedSongsBannerOpen.value = false
     }
@@ -145,6 +162,86 @@ class LibraryViewModel(
         _isDownloadedSongsBannerOpen.value = false
         if (_selectedTab.value == LibraryTab.DOWNLOADS) {
             _selectedTab.value = LibraryTab.ALL
+        }
+    }
+
+    fun closeOpenedPlaylist() {
+        _openedPlaylist.value = null
+    }
+
+    fun openLocalPlaylist(playlist: LocalPlaylistEntity) {
+        _isLikedSongsBannerOpen.value = false
+        _isDownloadedSongsBannerOpen.value = false
+        val trackIds = playlist.tracks.orEmpty()
+        _openedPlaylist.value = OpenedPlaylistState(
+            id = "local_${playlist.id}",
+            title = playlist.title,
+            subtitle = "${trackIds.size} ${if (trackIds.size == 1) "track" else "tracks"}",
+            thumbnailUrl = playlist.thumbnail,
+            isLocal = true,
+            localPlaylistId = playlist.id,
+            tracks = emptyList(),
+            isLoading = trackIds.isNotEmpty()
+        )
+        if (trackIds.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val songs = songRepository.getSongsByListVideoId(trackIds).firstOrNull().orEmpty()
+            val byId = songs.associateBy { it.videoId }
+            val orderedTracks = trackIds.mapNotNull { byId[it]?.toTrack() }
+                .ifEmpty { songs.map { it.toTrack() } }
+            loadMixTrackMetadata(orderedTracks)
+            _openedPlaylist.value = _openedPlaylist.value?.let { cur ->
+                if (cur.localPlaylistId == playlist.id) {
+                    cur.copy(
+                        subtitle = "${orderedTracks.size} ${if (orderedTracks.size == 1) "track" else "tracks"}",
+                        tracks = orderedTracks,
+                        isLoading = false
+                    )
+                } else cur
+            }
+        }
+    }
+
+    fun openYtPlaylist(playlist: PlaylistsResult) {
+        _isLikedSongsBannerOpen.value = false
+        _isDownloadedSongsBannerOpen.value = false
+        val countLabel = playlist.itemCount.takeIf { it.isNotBlank() }?.let { "$it tracks" } ?: "YouTube Music Playlist"
+        _openedPlaylist.value = OpenedPlaylistState(
+            id = "yt_${playlist.browseId}",
+            title = playlist.title,
+            subtitle = countLabel,
+            thumbnailUrl = playlist.thumbnails.lastOrNull()?.url,
+            isLocal = false,
+            tracks = emptyList(),
+            isLoading = true
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            val tracks = resolveYtPlaylistTracks(playlist)
+            _openedPlaylist.value = _openedPlaylist.value?.let { cur ->
+                if (cur.id == "yt_${playlist.browseId}") {
+                    cur.copy(
+                        subtitle = "${tracks.size} ${if (tracks.size == 1) "track" else "tracks"}",
+                        tracks = tracks,
+                        isLoading = false
+                    )
+                } else cur
+            }
+        }
+    }
+
+    fun removeTrackFromOpenedPlaylist(videoId: String) {
+        val current = _openedPlaylist.value ?: return
+        val localId = current.localPlaylistId ?: return
+        val updatedTracks = current.tracks.filterNot { it.videoId == videoId }
+        _openedPlaylist.value = current.copy(
+            tracks = updatedTracks,
+            subtitle = "${updatedTracks.size} ${if (updatedTracks.size == 1) "track" else "tracks"}"
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            localPlaylistRepository.updateLocalPlaylistTracks(
+                tracks = updatedTracks.map { it.videoId },
+                id = localId
+            )
         }
     }
 
@@ -185,48 +282,52 @@ class LibraryViewModel(
         }
     }
 
-    fun playYtPlaylist(playlist: PlaylistsResult, onTracksLoaded: (List<Track>) -> Unit) {
+    fun deletePlaylist(playlistId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                var loadedTracks: List<Track>? = null
-                val browseId = playlist.browseId
-                val cleanPlaylistId = if (browseId.startsWith("VL")) browseId.removePrefix("VL") else browseId
+            localPlaylistRepository.deleteLocalPlaylist(playlistId, "Playlist deleted").collect { }
+        }
+    }
 
-                // 1. Try playlistRepository.getPlaylistData with full browseId
-                playlistRepository.getPlaylistData(browseId, "").collect { res ->
+    private suspend fun resolveYtPlaylistTracks(playlist: PlaylistsResult): List<Track> {
+        return try {
+            var loadedTracks: List<Track>? = null
+            val browseId = playlist.browseId
+            val cleanPlaylistId = if (browseId.startsWith("VL")) browseId.removePrefix("VL") else browseId
+
+            playlistRepository.getPlaylistData(browseId, "").collect { res ->
+                if (res is Resource.Success && !res.data?.first?.tracks.isNullOrEmpty()) {
+                    loadedTracks = res.data!!.first.tracks
+                }
+            }
+            if (loadedTracks.isNullOrEmpty()) {
+                playlistRepository.getPlaylistData(cleanPlaylistId, "").collect { res ->
                     if (res is Resource.Success && !res.data?.first?.tracks.isNullOrEmpty()) {
                         loadedTracks = res.data!!.first.tracks
                     }
                 }
-
-                // 2. Try playlistRepository.getPlaylistData with clean playlist ID
-                if (loadedTracks.isNullOrEmpty()) {
-                    playlistRepository.getPlaylistData(cleanPlaylistId, "").collect { res ->
-                        if (res is Resource.Success && !res.data?.first?.tracks.isNullOrEmpty()) {
-                            loadedTracks = res.data!!.first.tracks
-                        }
+            }
+            if (loadedTracks.isNullOrEmpty()) {
+                songRepository.getRadioFromEndpoint(YouTubeWatchEndpoint(playlistId = cleanPlaylistId)).collect { res ->
+                    if (res is Resource.Success && !res.data?.first.isNullOrEmpty()) {
+                        loadedTracks = res.data!!.first
                     }
                 }
+            }
+            loadedTracks.orEmpty()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
 
-                // 3. Fallback to watch endpoint radio
-                if (loadedTracks.isNullOrEmpty()) {
-                    songRepository.getRadioFromEndpoint(YouTubeWatchEndpoint(playlistId = cleanPlaylistId)).collect { res ->
-                        if (res is Resource.Success && !res.data?.first.isNullOrEmpty()) {
-                            loadedTracks = res.data!!.first
-                        }
-                    }
+    fun playYtPlaylist(playlist: PlaylistsResult, onTracksLoaded: (List<Track>) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tracks = resolveYtPlaylistTracks(playlist)
+            if (tracks.isNotEmpty()) {
+                applyMixSettingsForTracks("yt_${playlist.browseId}", tracks)
+                withContext(Dispatchers.Main) {
+                    onTracksLoaded(tracks)
                 }
-
-                loadedTracks?.let { tracks ->
-                    if (tracks.isNotEmpty()) {
-                        applyMixSettingsForTracks("yt_${playlist.browseId}", tracks)
-                        withContext(Dispatchers.Main) {
-                            onTracksLoaded(tracks)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
             }
         }
     }

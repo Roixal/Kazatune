@@ -11,14 +11,15 @@ android {
         applicationId = "com.kazatune"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.1.6"
+        versionCode = 8
+        versionName = "1.1.7"
         multiDexEnabled = true
         vectorDrawables.useSupportLibrary = true
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -60,7 +61,6 @@ dependencies {
     implementation(projects.media3Ui)
     implementation(projects.crashlyticsEmpty)
     implementation(projects.castEmpty)
-    implementation(projects.lastfmEmpty)
 
     // Android & Compose UI
     implementation(libs.core.ktx)
@@ -81,6 +81,7 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 
     // Image loading (Spotify canvas fallback & album art)
     implementation(libs.coil.compose)

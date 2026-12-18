@@ -1,6 +1,11 @@
 package com.kazatune.ui.component
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -78,15 +83,29 @@ fun SkimMusicBottomBar(
             MainTab.entries.forEach { tab ->
                 val isSelected = tab == currentTab
                 val itemColor by animateColorAsState(
-                    targetValue = if (isSelected) RessoAccent else Color(0x80FFFFFF),
+                    targetValue = if (isSelected) Color.White else Color(0x80FFFFFF),
+                    animationSpec = tween(180),
                     label = "TabColor"
+                )
+                val pillBg by animateColorAsState(
+                    targetValue = if (isSelected) Color(0x1CFFFFFF) else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "TabPillBg"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.07f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "TabIconScale"
                 )
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .clip(RoundedCornerShape(20.dp))
-                        .background(if (isSelected) LiquidGlassColors.GlassPillBackground else Color.Transparent)
+                        .background(pillBg)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -97,8 +116,13 @@ fun SkimMusicBottomBar(
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.title,
-                        tint = itemColor,
-                        modifier = Modifier.size(22.dp)
+                        tint = if (isSelected) RessoAccent else itemColor,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            }
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(

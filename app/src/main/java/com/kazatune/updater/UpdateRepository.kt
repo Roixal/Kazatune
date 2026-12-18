@@ -5,6 +5,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.StatFs
+import com.kazatune.BuildConfig
 import com.kazatune.updater.model.ReleaseInfo
 import com.kazatune.updater.util.SemanticVersion
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
@@ -54,27 +56,27 @@ class UpdateRepository(
                 .header("User-Agent", "SkimMusic-Android-Updater")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            val code = response.code
-            val responseBody = response.body
-            val bodyString = responseBody.string()
+            httpClient.newCall(request).execute().use { response ->
+                val code = response.code
+                val bodyString = response.body.string()
 
-            if (code == 403) {
-                return@withContext Result.failure(
-                    IllegalStateException("GitHub API rate limit exceeded. Please try again later.")
-                )
+                if (code == 403) {
+                    return@withContext Result.failure(
+                        IllegalStateException("GitHub API rate limit exceeded. Please try again later.")
+                    )
+                }
+
+                if (!response.isSuccessful || bodyString.isBlank()) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Failed to query GitHub release: HTTP $code")
+                    )
+                }
+
+                val json = JSONObject(bodyString)
+                val release = parseReleaseJson(json)
+                preferences.recordCheck()
+                Result.success(release)
             }
-
-            if (!response.isSuccessful || bodyString.isBlank()) {
-                return@withContext Result.failure(
-                    IllegalStateException("Failed to query GitHub release: HTTP $code")
-                )
-            }
-
-            val json = JSONObject(bodyString)
-            val release = parseReleaseJson(json)
-            preferences.recordCheck()
-            Result.success(release)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -157,18 +159,20 @@ class UpdateRepository(
         val downloadUrl = release.apkDownloadUrl
             ?: return@withContext Result.failure(IllegalStateException("No APK asset found in release ${release.versionName}"))
 
-        // Security check: Must be HTTPS from trusted GitHub release servers
-        if (!downloadUrl.startsWith("https://", ignoreCase = true) ||
-            (!downloadUrl.contains("github.com", ignoreCase = true) &&
-             !downloadUrl.contains("githubusercontent.com", ignoreCase = true))
-        ) {
+        // Security check: Must be HTTPS from an exact trusted GitHub release host
+        if (!isTrustedDownloadUrl(downloadUrl)) {
             return@withContext Result.failure(SecurityException("Untrusted download URL: $downloadUrl"))
         }
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val targetFileName = release.apkFileName ?: "SkimMusic-${release.versionName}.apk"
+        val targetFileName = sanitizeApkFileName(release.apkFileName, release.versionName)
         val outputFile = File(updatesDir, targetFileName)
         val tempFile = File(updatesDir, "$targetFileName.download")
+        updatesDir.listFiles()?.forEach { file ->
+            if (file.name != outputFile.name && file.name != tempFile.name) {
+                file.deleteRecursively()
+            }
+        }
 
         try {
             val request = Request.Builder()
@@ -176,68 +180,69 @@ class UpdateRepository(
                 .header("User-Agent", "SkimMusic-Android-Updater")
                 .build()
 
-            val response = httpClient.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(
-                    IllegalStateException("Download failed with HTTP ${response.code}")
-                )
-            }
-
-            val body = response.body
-
-            val totalBytes = if (body.contentLength() > 0) body.contentLength() else release.apkSize
-
-            // Check storage space (StatFs)
-            val stat = StatFs(updatesDir.path)
-            val availableBytes = stat.availableBlocksLong * stat.blockSizeLong
-            if (totalBytes > 0 && availableBytes < (totalBytes + 10 * 1024 * 1024)) {
-                return@withContext Result.failure(
-                    IllegalStateException("Insufficient storage space. Required: ${totalBytes / (1024 * 1024)} MB")
-                )
-            }
-
             val digest = MessageDigest.getInstance("SHA-256")
-            val buffer = ByteArray(8192)
-            var bytesReadTotal: Long = 0
-            var lastUpdateTime = System.currentTimeMillis()
-            var bytesSinceLastSpeed = 0L
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Download failed with HTTP ${response.code}")
+                    )
+                }
 
-            val inputStream: InputStream = body.byteStream()
-            val outputStream = FileOutputStream(tempFile)
+                val body = response.body
+                val totalBytes = if (body.contentLength() > 0) body.contentLength() else release.apkSize
 
-            inputStream.use { input ->
-                outputStream.use { output ->
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
+                // Check storage space (StatFs)
+                val stat = StatFs(updatesDir.path)
+                val availableBytes = stat.availableBlocksLong * stat.blockSizeLong
+                if (totalBytes > 0 && availableBytes < (totalBytes + 10 * 1024 * 1024)) {
+                    return@withContext Result.failure(
+                        IllegalStateException("Insufficient storage space. Required: ${totalBytes / (1024 * 1024)} MB")
+                    )
+                }
 
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-                        bytesReadTotal += read
-                        bytesSinceLastSpeed += read
+                val buffer = ByteArray(8192)
+                var bytesReadTotal: Long = 0
+                var lastUpdateTime = System.currentTimeMillis()
+                var bytesSinceLastSpeed = 0L
 
-                        val now = System.currentTimeMillis()
-                        val elapsed = now - lastUpdateTime
-                        if (elapsed >= 300) {
-                            val speedBps = (bytesSinceLastSpeed * 1000) / elapsed
-                            val speedFormatted = formatSpeed(speedBps)
-                            val progress = if (totalBytes > 0) {
-                                (bytesReadTotal.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                            } else 0f
+                val inputStream: InputStream = body.byteStream()
+                val outputStream = FileOutputStream(tempFile)
 
-                            onProgress(progress, bytesReadTotal, totalBytes, speedFormatted)
-                            lastUpdateTime = now
-                            bytesSinceLastSpeed = 0L
+                inputStream.use { input ->
+                    outputStream.use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                            bytesReadTotal += read
+                            bytesSinceLastSpeed += read
+
+                            val now = System.currentTimeMillis()
+                            val elapsed = now - lastUpdateTime
+                            if (elapsed >= 300) {
+                                val speedBps = (bytesSinceLastSpeed * 1000) / elapsed
+                                val speedFormatted = formatSpeed(speedBps)
+                                val progress = if (totalBytes > 0) {
+                                    (bytesReadTotal.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else 0f
+
+                                onProgress(progress, bytesReadTotal, totalBytes, speedFormatted)
+                                lastUpdateTime = now
+                                bytesSinceLastSpeed = 0L
+                            }
                         }
+                        output.flush()
                     }
-                    output.flush()
                 }
             }
 
             // Verify SHA-256 if provided in release metadata
             val calculatedHash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!release.sha256Digest.isNullOrBlank()) {
-                if (!calculatedHash.equals(release.sha256Digest.trim(), ignoreCase = true)) {
+            val hasVerifiedDigest = !release.sha256Digest.isNullOrBlank()
+            if (hasVerifiedDigest) {
+                if (!calculatedHash.equals(release.sha256Digest!!.trim(), ignoreCase = true)) {
                     tempFile.delete()
                     return@withContext Result.failure(
                         SecurityException("SHA-256 mismatch! Expected ${release.sha256Digest}, got $calculatedHash")
@@ -252,8 +257,8 @@ class UpdateRepository(
                 tempFile.delete()
             }
 
-            // Verify APK package identity with Android PackageManager
-            val validationResult = validateApk(outputFile)
+            // Verify APK package identity and signing certificate
+            val validationResult = validateApk(outputFile, hasVerifiedDigest = hasVerifiedDigest)
             if (validationResult.isFailure) {
                 outputFile.delete()
                 return@withContext Result.failure(validationResult.exceptionOrNull()!!)
@@ -269,12 +274,23 @@ class UpdateRepository(
         }
     }
 
-    private fun validateApk(apkFile: File): Result<Unit> {
+    private fun validateApk(apkFile: File, hasVerifiedDigest: Boolean): Result<Unit> {
         return try {
-            val archiveInfo = context.packageManager.getPackageArchiveInfo(
-                apkFile.absolutePath,
-                PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA
-            ) ?: return Result.failure(IllegalStateException("Invalid or corrupt APK file"))
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA or PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_ACTIVITIES or PackageManager.GET_META_DATA or PackageManager.GET_SIGNATURES
+            }
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(flags.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            } ?: return Result.failure(IllegalStateException("Invalid or corrupt APK file"))
 
             val currentPkg = context.packageName.removeSuffix(".debug")
             val targetPkg = archiveInfo.packageName.removeSuffix(".debug")
@@ -285,10 +301,60 @@ class UpdateRepository(
                 )
             }
 
+            val apkCerts = extractCertDigests(archiveInfo)
+            val installedCerts = extractInstalledCertDigests()
+            val certsMatch = apkCerts.isNotEmpty() && installedCerts.isNotEmpty() &&
+                apkCerts.any { it in installedCerts }
+
+            // Release builds always require a matching signing cert; debug builds require matching cert or verified SHA-256.
+            if (!certsMatch && (!BuildConfig.DEBUG || !hasVerifiedDigest)) {
+                return Result.failure(
+                    SecurityException("APK signing certificate verification failed")
+                )
+            }
+
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun extractInstalledCertDigests(): Set<String> {
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(flags.toLong())
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, flags)
+        }
+        return extractCertDigests(pkgInfo)
+    }
+
+    private fun extractCertDigests(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     private fun formatSpeed(bytesPerSec: Long): String {
@@ -302,5 +368,30 @@ class UpdateRepository(
     companion object {
         const val LATEST_RELEASE_API = "https://api.github.com/repos/Roixal/Kazatune/releases/latest"
         const val RELEASES_PAGE_URL = "https://github.com/Roixal/Kazatune/releases"
+
+        internal fun isTrustedDownloadUrl(url: String): Boolean {
+            return try {
+                val uri = URI(url)
+                if (!uri.scheme.equals("https", ignoreCase = true)) return false
+                if (!uri.userInfo.isNullOrEmpty()) return false
+                val host = uri.host?.lowercase() ?: return false
+                host == "github.com" ||
+                    host.endsWith(".github.com") ||
+                    host == "githubusercontent.com" ||
+                    host.endsWith(".githubusercontent.com")
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        internal fun sanitizeApkFileName(rawName: String?, fallbackVersion: String): String {
+            val candidate = rawName?.trim()?.let { File(it).name } ?: ""
+            val safe = if (candidate.isNotBlank() && candidate != "." && candidate != ".." && candidate.endsWith(".apk", ignoreCase = true)) {
+                candidate
+            } else {
+                "SkimMusic-$fallbackVersion.apk"
+            }
+            return safe.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
+        }
     }
 }

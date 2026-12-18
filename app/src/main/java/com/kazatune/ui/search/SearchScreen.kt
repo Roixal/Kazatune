@@ -1,18 +1,38 @@
 package com.kazatune.ui.search
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.kazatune.ui.component.AddToPlaylistBottomSheet
+import com.kazatune.ui.explore.ExploreView
 import com.kazatune.viewmodel.SearchDetailState
+import com.kazatune.viewmodel.SkimViewModel
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import com.kazatune.ui.component.SkimWaveLoader
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,6 +94,7 @@ import coil3.compose.AsyncImage
 import com.kazatune.ui.theme.AppBackground
 import com.kazatune.ui.theme.AppCardBackground
 import com.kazatune.ui.theme.AppCardBorder
+import com.kazatune.ui.theme.AppChipSurface
 import com.kazatune.ui.theme.DinProFamily
 import com.kazatune.ui.theme.RessoAccent
 import com.kazatune.ui.theme.RessoOnAccent
@@ -84,9 +106,11 @@ import com.maxrave.domain.data.model.searchResult.artists.ArtistsResult
 import com.maxrave.domain.data.model.searchResult.playlists.PlaylistsResult
 import org.koin.androidx.compose.koinViewModel
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     searchViewModel: SearchViewModel = koinViewModel(),
+    skimViewModel: SkimViewModel = koinViewModel(),
     onPlayTrack: (Track) -> Unit = { searchViewModel.playTrack(it) },
     onPlayTracks: (List<Track>, Int) -> Unit = { list, idx -> onPlayTrack(list[idx]) },
     modifier: Modifier = Modifier
@@ -101,8 +125,13 @@ fun SearchScreen(
     val isSearching by searchViewModel.isSearching.collectAsStateWithLifecycle()
     val selectedCategory by searchViewModel.selectedCategory.collectAsStateWithLifecycle()
     val searchDetailState by searchViewModel.searchDetailState.collectAsStateWithLifecycle()
+    val likedVideoIds by skimViewModel.likedVideoIds.collectAsStateWithLifecycle()
+    val localPlaylists by skimViewModel.localPlaylists.collectAsStateWithLifecycle()
 
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    var optionsTrack by remember { mutableStateOf<Track?>(null) }
+    var playlistTargetTrack by remember { mutableStateOf<Track?>(null) }
 
     // Reset search every time user opens the Search section
     LaunchedEffect(Unit) {
@@ -116,33 +145,37 @@ fun SearchScreen(
         SearchCategory.PLAYLISTS -> searchPlaylistsResult.isNotEmpty()
     }
 
-    // If detail view is open for an Album, Artist, or Playlist
-    if (searchDetailState !is SearchDetailState.None) {
-        SearchDetailView(
-            state = searchDetailState,
-            onBack = { searchViewModel.dismissDetail() },
-            onPlayTracks = onPlayTracks,
-            onPlayTrack = onPlayTrack
-        )
-        return
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(AppBackground)
-            .statusBarsPadding()
-            .padding(top = 12.dp)
-    ) {
-        // Screen Title
-        Text(
-            text = "Search",
-            fontFamily = DinProFamily,
-            fontSize = 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-        )
+    Box(modifier = modifier.fillMaxSize()) {
+        Crossfade(
+            targetState = searchDetailState !is SearchDetailState.None,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "SearchDetailCrossfade"
+        ) { showingDetail ->
+            if (showingDetail) {
+                SearchDetailView(
+                    state = searchDetailState,
+                    onBack = { searchViewModel.dismissDetail() },
+                    onPlayTracks = onPlayTracks,
+                    onPlayTrack = onPlayTrack,
+                    onTrackMoreClick = { optionsTrack = it }
+                )
+            } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AppBackground)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp)
+            ) {
+                // Screen Title
+                Text(
+                    text = "Search",
+                    fontFamily = DinProFamily,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                )
 
         // Search Input Bar
         OutlinedTextField(
@@ -196,36 +229,48 @@ fun SearchScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         )
 
-        // Category Filter Chips
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(SearchCategory.entries) { category ->
-                val isSelected = category == selectedCategory
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (isSelected) RessoAccent else Color(0xFF201F28),
-                    modifier = Modifier.clickable {
-                        searchViewModel.selectCategory(category)
-                    }
-                ) {
-                    Text(
-                        text = category.name.lowercase().replaceFirstChar { it.uppercase() },
-                        fontFamily = DinProFamily,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isSelected) RessoOnAccent else Color(0xAAFFFFFF),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+        // Category Filter Chips (only while searching)
+        if (query.isNotBlank()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(SearchCategory.entries) { category ->
+                    val isSelected = category == selectedCategory
+                    val chipBg by animateColorAsState(
+                        targetValue = if (isSelected) Color.White else Color(0xFF1B1A23),
+                        animationSpec = tween(160),
+                        label = "SearchCatBg"
                     )
+                    val chipText by animateColorAsState(
+                        targetValue = if (isSelected) Color.Black else Color(0xAAFFFFFF),
+                        animationSpec = tween(160),
+                        label = "SearchCatText"
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = chipBg,
+                        border = if (isSelected) null else BorderStroke(1.dp, Color(0x14FFFFFF)),
+                        modifier = Modifier.clickable {
+                            searchViewModel.selectCategory(category)
+                        }
+                    ) {
+                        Text(
+                            text = category.name.lowercase().replaceFirstChar { it.uppercase() },
+                            fontFamily = DinProFamily,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = chipText,
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp)
+                        )
+                    }
                 }
             }
+            Spacer(modifier = Modifier.height(8.dp))
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
 
         // Content Area
         Box(
@@ -236,22 +281,44 @@ fun SearchScreen(
             when {
                 isSearching -> {
                     Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator(
-                            color = RessoAccent,
-                            modifier = Modifier.size(36.dp),
-                            strokeWidth = 3.dp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = "Searching Skim Music...",
-                            fontFamily = DinProFamily,
-                            fontSize = 14.sp,
-                            color = Color(0x88FFFFFF)
-                        )
+                        repeat(5) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(AppCardBackground)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.65f)
+                                            .height(14.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AppChipSurface)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.4f)
+                                            .height(11.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AppCardBackground)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -302,7 +369,8 @@ fun SearchScreen(
                                 items(searchResults) { track ->
                                     SearchResultItem(
                                         track = track,
-                                        onPlay = { onPlayTrack(track) }
+                                        onPlay = { onPlayTrack(track) },
+                                        onMoreClick = { optionsTrack = track }
                                     )
                                 }
                             }
@@ -340,117 +408,95 @@ fun SearchScreen(
                     }
                 }
 
-                // Empty Query: Show Search History
+                // Empty Query: Compact Recent Searches + Explore (Genres & Moods)
                 query.isBlank() -> {
-                    if (searchHistory.isNotEmpty()) {
-                        Column(modifier = Modifier.fillMaxSize()) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (searchHistory.isNotEmpty()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                                    .padding(horizontal = 20.dp, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Recent Searches",
+                                    text = "Recent",
                                     fontFamily = DinProFamily,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xAAFFFFFF)
                                 )
-                                TextButton(onClick = { searchViewModel.clearSearchHistory() }) {
-                                    Icon(
-                                        imageVector = Icons.Default.DeleteOutline,
-                                        contentDescription = "Clear History",
-                                        tint = Color(0x88FFFFFF),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                TextButton(
+                                    onClick = { searchViewModel.clearSearchHistory() },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
                                     Text(
                                         text = "Clear",
                                         fontFamily = DinProFamily,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         color = Color(0x88FFFFFF)
                                     )
                                 }
                             }
-
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 190.dp)
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(searchHistory, key = { it.query }) { history ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                searchViewModel.search(history.query)
-                                                focusManager.clearFocus()
-                                            }
-                                            .padding(vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = AppChipSurface
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.History,
-                                            contentDescription = null,
-                                            tint = Color(0x66FFFFFF),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(16.dp))
-                                        Text(
-                                            text = history.query,
-                                            fontFamily = DinProFamily,
-                                            fontSize = 15.sp,
-                                            color = Color.White,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(
-                                            onClick = { searchViewModel.deleteSearchHistoryItem(history.query) },
-                                            modifier = Modifier.size(32.dp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    searchViewModel.search(history.query)
+                                                    focusManager.clearFocus()
+                                                }
+                                                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
                                         ) {
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = null,
+                                                tint = Color(0x88FFFFFF),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = history.query,
+                                                fontFamily = DinProFamily,
+                                                fontSize = 12.sp,
+                                                color = Color.White,
+                                                maxLines = 1
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
                                             Icon(
                                                 imageVector = Icons.Default.Close,
                                                 contentDescription = "Delete search",
                                                 tint = Color(0x88FFFFFF),
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier
+                                                    .size(14.dp)
+                                                    .clickable {
+                                                        searchViewModel.deleteSearchHistoryItem(history.query)
+                                                    }
                                             )
                                         }
                                     }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
                         }
-                    } else {
-                        // Empty State Placeholder
-                        Column(
+
+                        ExploreView(
+                            skimViewModel = skimViewModel,
+                            onPlayTrack = onPlayTrack,
+                            onPlayTracks = onPlayTracks,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 32.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Search,
-                                contentDescription = null,
-                                tint = Color(0x33FFFFFF),
-                                modifier = Modifier.size(64.dp)
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Text(
-                                text = "Search Skim Music",
-                                fontFamily = DinProFamily,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Find your favorite songs, trending artists, and curated albums",
-                                fontFamily = DinProFamily,
-                                fontSize = 13.sp,
-                                color = Color(0x66FFFFFF),
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                        }
+                                .fillMaxWidth()
+                                .weight(1f)
+                        )
                     }
                 }
 
@@ -481,6 +527,63 @@ fun SearchScreen(
                 }
             }
         }
+            }
+            }
+        }
+
+        optionsTrack?.let { selectedTrack ->
+            val isLiked = likedVideoIds.contains(selectedTrack.videoId)
+            SearchTrackOptionsSheet(
+                track = selectedTrack,
+                isLiked = isLiked,
+                onPlayNow = {
+                    optionsTrack = null
+                    onPlayTrack(selectedTrack)
+                },
+                onPlayNext = {
+                    optionsTrack = null
+                    skimViewModel.playNext(selectedTrack)
+                    Toast.makeText(context, "Playing next: ${selectedTrack.title}", Toast.LENGTH_SHORT).show()
+                },
+                onAddToQueue = {
+                    optionsTrack = null
+                    skimViewModel.addToQueue(selectedTrack)
+                    Toast.makeText(context, "Added to queue: ${selectedTrack.title}", Toast.LENGTH_SHORT).show()
+                },
+                onAddToPlaylist = {
+                    optionsTrack = null
+                    playlistTargetTrack = selectedTrack
+                },
+                onToggleLike = {
+                    optionsTrack = null
+                    skimViewModel.toggleLike(selectedTrack)
+                    Toast.makeText(
+                        context,
+                        if (isLiked) "Removed from Liked Songs" else "Added to Liked Songs",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onDismiss = { optionsTrack = null }
+            )
+        }
+
+        playlistTargetTrack?.let { target ->
+            AddToPlaylistBottomSheet(
+                track = target,
+                playlists = localPlaylists,
+                onSelectPlaylist = { pl ->
+                    skimViewModel.addTrackToPlaylist(target, pl) { _, msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onCreateAndAdd = { name ->
+                    skimViewModel.createPlaylistAndAddTrack(name, target) { _, msg ->
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onDismissRequest = { playlistTargetTrack = null }
+            )
+        }
     }
 }
 
@@ -488,6 +591,7 @@ fun SearchScreen(
 fun SearchResultItem(
     track: Track,
     onPlay: () -> Unit,
+    onMoreClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val artworkUrl = track.thumbnails?.lastOrNull()?.url
@@ -551,18 +655,14 @@ fun SearchResultItem(
                 }
             }
 
-            // Play Icon Button
             IconButton(
-                onClick = onPlay,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(RessoAccent)
+                onClick = onMoreClick,
+                modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play",
-                    tint = Color.White,
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Song options",
+                    tint = Color(0xAAFFFFFF),
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -853,6 +953,7 @@ fun SearchDetailView(
     onBack: () -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
     onPlayTrack: (Track) -> Unit,
+    onTrackMoreClick: (Track) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler { onBack() }
@@ -919,11 +1020,7 @@ fun SearchDetailView(
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.height(24.dp))
-                    CircularProgressIndicator(
-                        color = RessoAccent,
-                        modifier = Modifier.size(36.dp),
-                        strokeWidth = 3.dp
-                    )
+                    SkimWaveLoader()
                 }
             }
             is SearchDetailState.Error -> {
@@ -1148,11 +1245,125 @@ fun SearchDetailView(
                                     color = Color(0x66FFFFFF)
                                 )
                             }
+                            IconButton(
+                                onClick = { onTrackMoreClick(track) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Song options",
+                                    tint = Color(0x99FFFFFF),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
             SearchDetailState.None -> Unit
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchTrackOptionsSheet(
+    track: Track,
+    isLiked: Boolean,
+    onPlayNow: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onToggleLike: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val artistName = track.artists?.joinToString(", ") { it.name ?: "" } ?: ""
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF141318),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(bottom = 16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(
+                    model = track.thumbnails?.lastOrNull()?.url,
+                    contentDescription = track.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF262530))
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        fontFamily = DinProFamily,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (artistName.isNotBlank()) {
+                        Text(
+                            text = artistName,
+                            fontFamily = DinProFamily,
+                            fontSize = 12.sp,
+                            color = Color(0x99FFFFFF),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val actions = listOf(
+                Triple(Icons.Default.PlayArrow, "Play Now", onPlayNow),
+                Triple(Icons.AutoMirrored.Filled.PlaylistPlay, "Play Next", onPlayNext),
+                Triple(Icons.AutoMirrored.Filled.QueueMusic, "Add to Queue", onAddToQueue),
+                Triple(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to Playlist", onAddToPlaylist),
+                Triple(
+                    if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    if (isLiked) "Remove from Liked Songs" else "Add to Liked Songs",
+                    onToggleLike
+                )
+            )
+            actions.forEach { (icon, label, action) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = action)
+                        .padding(vertical = 12.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (label.startsWith("Remove")) RessoAccent else Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Text(
+                        text = label,
+                        fontFamily = DinProFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White
+                    )
+                }
+            }
         }
     }
 }
